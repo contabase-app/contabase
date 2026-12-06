@@ -1,12 +1,17 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"html/template"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/contabase-app/contabase/internal/models"
+	"github.com/contabase-app/contabase/internal/services"
+	"github.com/google/uuid"
 )
 
 func previewTestTemplate(t *testing.T) *template.Template {
@@ -87,7 +92,7 @@ func TestDashboardPreviewDataUsesValidatedDashboardValues(t *testing.T) {
 	if data.BalanceComposition.InvestedAccountCount != 1 || data.BalanceComposition.OtherAccountCount != 1 {
 		t.Fatalf("composition account counts = %d/%d, want 1/1", data.BalanceComposition.InvestedAccountCount, data.BalanceComposition.OtherAccountCount)
 	}
-	if !strings.Contains(data.BalanceComposition.AriaLabel, "96% em investimentos") || !strings.Contains(data.BalanceComposition.AriaLabel, "3,85% nas demais contas") {
+	if !strings.Contains(data.BalanceComposition.AriaLabel, "96,15% em investimentos") || !strings.Contains(data.BalanceComposition.AriaLabel, "3,85% nas demais contas") {
 		t.Fatalf("composition aria label = %q", data.BalanceComposition.AriaLabel)
 	}
 	if !data.Financial.Available || data.Financial.Error {
@@ -1110,4 +1115,91 @@ func TestDashboardPreviewCategoriesEmptyStateDoesNotInventRows(t *testing.T) {
 	if strings.Contains(body, "cbp-category-bar-row") {
 		t.Fatal("empty categories must not invent rows")
 	}
+}
+
+func TestDashboardPreviewUsesOneEffectivePatrimonyPerAccount(t *testing.T) {
+	now := time.Now()
+	db, base := seedDashboardPreviewScenario(t, now)
+	defer db.Close()
+	inv, err := services.CreateInvestment(context.Background(), db, services.CreateInvestmentInput{
+		WorkspaceID: base.ws, AccountID: "inv-preview", CreatedBy: base.user, RequestID: uuid.NewString(),
+		Name: "CDB dashboard", Kind: "CDB", PrincipalCents: 100000,
+		TaxRegime: models.InvestmentTaxRegimeIRRegressivo, AppliedDate: "2026-10-01",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := services.UpsertInvestmentValuation(context.Background(), db, services.UpsertInvestmentValuationInput{
+		WorkspaceID: base.ws, InvestmentID: inv.ID, ActingUserID: base.user, ValuationDate: "2026-11-01", AmountCents: 108400,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := services.CandidateAccountCoverage(context.Background(), db, base.ws, "inv-preview", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := services.ConfirmAccountCoverage(context.Background(), db, base.ws, "inv-preview", base.user, uuid.NewString(), "ALL_RESOURCES_REPRESENTED", candidate.Token); err != nil {
+		t.Fatal(err)
+	}
+
+	financial, err := services.CalculateWorkspaceFinancialPositionF1(db, base.ws, loadWorkspaceObligationsF1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTotal := financial.RealBalance - 250000 + 108400
+	data := buildDashboardPreviewDataAt(db, base.user, base.ws, now, "6m", "")
+	if got := data.Balance.Money.rawCents(); got != wantTotal {
+		t.Fatalf("total=%d want=%d", got, wantTotal)
+	}
+	if !data.BalanceComposition.Available || data.BalanceComposition.Invested.rawCents() != 108400 {
+		t.Fatalf("composition=%+v", data.BalanceComposition)
+	}
+	if data.Invested.Money.rawCents() != 108400 {
+		t.Fatalf("invested=%d want 108400", data.Invested.Money.rawCents())
+	}
+	if data.BalanceComposition.Invested.rawCents()+data.BalanceComposition.Other.rawCents() != data.Balance.Money.rawCents() {
+		t.Fatal("composition does not reconcile with the total")
+	}
+	var account *PreviewAccount
+	for i := range data.PreviewAccounts {
+		if data.PreviewAccounts[i].ID == "inv-preview" {
+			account = &data.PreviewAccounts[i]
+		}
+	}
+	if account == nil || account.Money.rawCents() != 108400 || account.ValuationSource != services.InvestmentValuationSourcePatrimony || account.ValuationSourceLabel != "Valor atualizado dos investimentos" {
+		t.Fatalf("account=%+v", account)
+	}
+	if data.Balance.TrendPercent != "Indisponível" || account.TrendPercent != "Indisponível" {
+		t.Fatalf("patrimony trend must be unavailable: hero=%q account=%q", data.Balance.TrendPercent, account.TrendPercent)
+	}
+}
+
+func TestDashboardPreviewKeepsFinancialFallbackIdentified(t *testing.T) {
+	now := time.Now()
+	db, base := seedDashboardPreviewScenario(t, now)
+	defer db.Close()
+	inv, err := services.CreateInvestment(context.Background(), db, services.CreateInvestmentInput{
+		WorkspaceID: base.ws, AccountID: "inv-preview", CreatedBy: base.user, RequestID: uuid.NewString(),
+		Name: "CDB sem cobertura", Kind: "CDB", PrincipalCents: 100000,
+		TaxRegime: models.InvestmentTaxRegimeIRRegressivo, AppliedDate: "2026-10-01",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := services.UpsertInvestmentValuation(context.Background(), db, services.UpsertInvestmentValuationInput{
+		WorkspaceID: base.ws, InvestmentID: inv.ID, ActingUserID: base.user, ValuationDate: "2026-11-01", AmountCents: 108400,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data := buildDashboardPreviewDataAt(db, base.user, base.ws, now, "6m", "")
+	for _, account := range data.PreviewAccounts {
+		if account.ID != "inv-preview" {
+			continue
+		}
+		if account.Money.rawCents() != 250000 || account.ValuationSource != services.InvestmentValuationSourceFinancial || account.ValuationSourceLabel != "Saldo registrado na conta" || account.ValuationReason == "" {
+			t.Fatalf("fallback account=%+v", account)
+		}
+		return
+	}
+	t.Fatal("investment account missing")
 }

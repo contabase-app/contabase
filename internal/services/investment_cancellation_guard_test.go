@@ -121,7 +121,7 @@ func TestInvestmentCancellationGuardBlocksLotMutations(t *testing.T) {
 
 func TestInvestmentCancellationGuardBlocksAdoptionOfCancelledAccount(t *testing.T) {
 	pools := newCancellationDB(t)
-	exec(t, pools.Immediate, `INSERT INTO workspace_members(workspace_id,user_id,role) VALUES('ws-a','user-a','ADMIN'),('ws-b','user-b','ADMIN')`)
+	exec(t, pools.Immediate, `INSERT OR IGNORE INTO workspace_members(workspace_id,user_id,role) VALUES('ws-a','user-a','ADMIN'),('ws-b','user-b','ADMIN')`)
 	cancelledLotForGuard(t, pools, 50000)
 	before := cancellationSnapshot(t, pools.DB)
 
@@ -238,7 +238,7 @@ func TestInvestmentCancellationGuardWorkspaceIsolation(t *testing.T) {
 	exec(t, pools.Immediate, `INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance) VALUES ('acc-checking-b', 'ws-b', 'Banco B', 'CHECKING', 0, 0)`)
 	other := fundedCancellationInvestment(t, pools.Immediate, "ws-b", "acc-inv-b", "acc-checking-b", 100000)
 	if _, err := UpsertInvestmentValuation(ctx, pools.Immediate, UpsertInvestmentValuationInput{
-		WorkspaceID: "ws-b", InvestmentID: other.ID, ActingUserID: "user-a", ValuationDate: "2026-03-03", AmountCents: 1000,
+		WorkspaceID: "ws-b", InvestmentID: other.ID, ActingUserID: "user-b", ValuationDate: "2026-03-03", AmountCents: 1000,
 	}); err != nil {
 		t.Fatalf("foreign active valuation: %v", err)
 	}

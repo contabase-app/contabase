@@ -29,7 +29,7 @@ func TestMetasPageRendersOnlyLimits(t *testing.T) {
 		t.Fatalf("status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"Metas", "Limites", "Gastos este mês", "limit-only"} {
+	for _, want := range []string{"Metas", "Limites", "Gastos nas metas", "limit-only"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metas page missing %q", want)
 		}
@@ -101,7 +101,7 @@ func TestMetasHTMXPartialRendersOnlyLimits(t *testing.T) {
 		t.Fatalf("status = %d, body=%s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	for _, want := range []string{`id="metas-tabs"`, `metas-panel-limites`, `Gastos este mês`, `hx-swap-oob="outerHTML"`} {
+	for _, want := range []string{`id="metas-tabs"`, `metas-panel-limites`, `Gastos nas metas`, `hx-swap-oob="outerHTML"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("HTMX partial missing %q", want)
 		}

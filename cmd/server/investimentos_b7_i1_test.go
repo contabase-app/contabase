@@ -82,7 +82,7 @@ func TestInvestimentosB7I1NativeFormsKeepReaisContract(t *testing.T) {
 	h := newInvestimentosRoutesHarness(t)
 	page := h.request(t, "GET", "/investimentos", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, page, 200)
-	if !strings.Contains(page.Body.String(), "Digite em reais") || !strings.Contains(page.Body.String(), "data-investment-money-dial") {
+	if !strings.Contains(page.Body.String(), "dois últimos dígitos são centavos") || !strings.Contains(page.Body.String(), "data-investment-money-dial") {
 		t.Fatal("native guidance or visual opt-in missing")
 	}
 	form := investimentosRouteForm()

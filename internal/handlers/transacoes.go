@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -248,6 +249,7 @@ type FormTransacaoData struct {
 	CompetenciaDisplay      string
 	VencimentoDisplay       string
 	TodayCivil              string
+	PaymentTimezone         string
 	StatusHistory           []TransactionStatusEvent
 }
 
@@ -357,6 +359,7 @@ type recurringEditTestHooks struct {
 	beforeAllRuleWrite func(tx *sql.Tx) error
 	afterInvoiceMove   func(tx *sql.Tx) error
 	afterWriterBegin   func()
+	editNow            func() time.Time
 }
 
 func (h *TransactionHandler) HandleNovaTransacao(w http.ResponseWriter, r *http.Request) {
@@ -728,7 +731,7 @@ func (h *TransactionHandler) insertTransactionWithOptions(tipo string, amountCen
 	if err := tx.QueryRow(`SELECT type FROM accounts WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`, origemContaID, h.WorkspaceID).Scan(&accType); err != nil {
 		return "", fmt.Errorf("conta de origem arquivada ou não encontrada: %w", err)
 	}
-	scheduleFirstPayment := options.scheduleFuturePaid && shouldScheduleFutureFormPayment(date, paymentStatus, tipo, accType)
+	scheduleFirstPayment := options.scheduleFuturePaid && shouldScheduleFutureFormPayment(date, paymentStatus, tipo, accType, time.Now())
 	if scheduleFirstPayment {
 		paymentStatus = models.PaymentStatusPending
 	}
@@ -980,7 +983,7 @@ func (h *TransactionHandler) insertTransactionWithOptions(tipo string, amountCen
 	return assignedInvoiceID, nil
 }
 
-func shouldScheduleFutureFormPayment(date CivilWriteDate, paymentStatus, transactionType, accountType string) bool {
+func shouldScheduleFutureFormPayment(date CivilWriteDate, paymentStatus, transactionType, accountType string, now time.Time) bool {
 	if paymentStatus != models.PaymentStatusPaid {
 		return false
 	}
@@ -990,7 +993,7 @@ func shouldScheduleFutureFormPayment(date CivilWriteDate, paymentStatus, transac
 	if accountType == models.AccountTypeCreditCard {
 		return false
 	}
-	today := civildate.CivilDateToday(appTimeLocation())
+	today := civildate.CivilDateAt(now, appTimeLocation())
 	return civildate.CivilDateDaysBetween(today, date.date) > 0
 }
 
@@ -1007,6 +1010,20 @@ func (h *TransactionHandler) scheduleFormPaymentTx(tx *sql.Tx, id string, date C
 		    updated_at = CASE WHEN updated_at >= ? THEN updated_at + 1 ELSE ? END
 		WHERE id = ? AND workspace_id = ? AND status = 'pending'
 	`, date.LegacyUnix(), date.Civil(), h.UserID, now, now, id, h.WorkspaceID)
+}
+
+func (h *TransactionHandler) confirmFormEditPaymentTx(tx *sql.Tx, id string, date CivilWriteDate, previousPaidAt sql.NullInt64, now int64) error {
+	paidAt := date.LegacyUnix()
+	if err := execOneTx(tx, `
+		UPDATE transactions
+		SET paid_at = ?, paid_date_civil = ?,
+		    scheduled_payment_at = NULL, scheduled_payment_date_civil = NULL,
+		    scheduled_payment_created_by = NULL, scheduled_payment_executed_at = NULL
+		WHERE id = ? AND workspace_id = ? AND status = 'paid'
+	`, paidAt, date.Civil(), id, h.WorkspaceID); err != nil {
+		return err
+	}
+	return h.insertTransactionStatusHistoryTx(tx, id, models.PaymentStatusPending, models.PaymentStatusPaid, previousPaidAt, paidAt, now)
 }
 
 type recurrenceProjectionRule struct {
@@ -2584,6 +2601,7 @@ func (h *TransactionHandler) queryPredictiveSuggestions(q string, txType string)
 }
 
 func newFormTransacaoData(accounts []FormAccount, categories []FormCategory) FormTransacaoData {
+	location := appTimeLocation()
 	data := FormTransacaoData{
 		Accounts:            accounts,
 		Categories:          categories,
@@ -2598,7 +2616,8 @@ func newFormTransacaoData(accounts []FormAccount, categories []FormCategory) For
 		DestinoIcon:         "wallet",
 		DestinoColor:        "#6366F1",
 		DestinoProviderMark: "",
-		TodayCivil:          civildate.CivilDateToday(appTimeLocation()).String(),
+		TodayCivil:          civildate.CivilDateToday(location).String(),
+		PaymentTimezone:     location.String(),
 	}
 
 	if acc, ok := preferredFormAccount(accounts, "CDB Principal", "conta"); ok {
@@ -3507,19 +3526,23 @@ type DashboardHealthData struct {
 }
 
 type AccountCard struct {
-	InvestmentPatrimony *investmentPatrimonyView
-	ID                  string
-	Name                string
-	Money               MoneyDisplay
-	TrendPercent        string
-	TrendDirection      string
-	Icon                string
-	Color               string
-	ProviderSlug        string
-	ProviderMark        string
-	ProviderLogoPath    string
-	TypeLabel           string
-	AccountType         string
+	InvestmentPatrimony  *investmentPatrimonyView
+	ValuationSource      string
+	ValuationSourceLabel string
+	ValuationReason      string
+	ValuationCoverage    string
+	ID                   string
+	Name                 string
+	Money                MoneyDisplay
+	TrendPercent         string
+	TrendDirection       string
+	Icon                 string
+	Color                string
+	ProviderSlug         string
+	ProviderMark         string
+	ProviderLogoPath     string
+	TypeLabel            string
+	AccountType          string
 }
 
 type CreditCardCard struct {
@@ -3630,11 +3653,17 @@ type DashboardLimitCard struct {
 	IconKey      string
 	Spent        MoneyDisplay
 	Limit        MoneyDisplay
-	Percent      int
+	// Percent alimenta a barra, saturando em 100.
+	Percent int
 	// PercentExact preserva o consumo real (pode passar de 100) para que a
-	// interface consiga distinguir "no limite" de "excedido".
+	// interface consiga distinguir "no limite" de "excedido". É a base de
+	// Tone/status (limitToneForPercent sobre percentUsedTruncated).
 	PercentExact int
-	Remaining    MoneyDisplay
+	// PercentDisplay é o percentual textual de exibição, arredondado ao
+	// inteiro mais próximo (percentUsedRounded) — o mesmo número que a
+	// página de Metas apresenta para o mesmo consumo.
+	PercentDisplay int
+	Remaining      MoneyDisplay
 }
 
 // IconOrDefault aplica a herança do Limite: escolha própria -> ícone da
@@ -4045,10 +4074,16 @@ func queryDashboardLimits(db reportQueryer, workspaceID string, now time.Time) [
 		card.Spent = MoneyMinor(spent)
 		card.Limit = MoneyMinor(maxAmount)
 		if maxAmount > 0 {
-			card.PercentExact = int((spent * 100) / maxAmount)
+			// Tone/status sobre a base exata truncada (histórica); exibição
+			// arredondada idêntica à da página de Metas.
+			card.PercentExact = percentUsedTruncated(spent, maxAmount)
+			card.PercentDisplay = percentUsedRounded(spent, maxAmount)
 		}
 		if card.PercentExact < 0 {
 			card.PercentExact = 0
+		}
+		if card.PercentDisplay < 0 {
+			card.PercentDisplay = 0
 		}
 		remaining := maxAmount - spent
 		if remaining < 0 {
@@ -6743,14 +6778,14 @@ func (h *TransactionHandler) HandleDetalheTransacao(w http.ResponseWriter, r *ht
 			data.RecorrenciaInicial = recurrenceFrequency.String
 		}
 		if dueDate.Valid {
-			data.DueDatePreenchida = time.Unix(dueDate.Int64, 0).Format("2006-01-02")
+			data.DueDatePreenchida = time.Unix(dueDate.Int64, 0).UTC().Format(time.DateOnly)
 		}
 		if contactID.Valid {
 			data.ContatoIDPreenchido = contactID.String
 		}
 		data.IsSeriesEdit = totalInstallments > 1 || recurringRuleID.Valid
 
-		data.DataPreenchida = time.Unix(txDate, 0).Format("2006-01-02")
+		data.DataPreenchida = time.Unix(txDate, 0).UTC().Format(time.DateOnly)
 		data.CompetenciaDisplay = formatDateLabelFromUnix(txDate)
 		if dueDate.Valid {
 			data.VencimentoDisplay = formatDateLabelFromUnix(dueDate.Int64)
@@ -6926,6 +6961,11 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 		return
 	}
 	manualAssignment := assignmentMode == "manual" || (assignmentMode == "" && requestedInvoiceID != "")
+	_, explicitPaymentDate := r.Form["payment_date"]
+	if explicitPaymentDate && (manualAssignment || assignmentMode == "auto") {
+		http.Error(w, "a data de pagamento não se aplica à edição de fatura", http.StatusUnprocessableEntity)
+		return
+	}
 	if manualAssignment {
 		if scope != "single" {
 			respondInvoiceAssignmentError(w, errInvoiceMoveWrongScope)
@@ -7009,6 +7049,18 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 	}
 	newDate := civilDate.LegacyUnix()
 	newDateCivil := civilDate.Civil()
+	paymentDate := civilDate
+	if explicitPaymentDate {
+		if r.FormValue("status_pagamento") != models.PaymentStatusPaid || (tipo != models.TransactionTypeExpense && tipo != models.TransactionTypeIncome) {
+			http.Error(w, "a data de pagamento exige confirmação de uma receita ou despesa", http.StatusUnprocessableEntity)
+			return
+		}
+		paymentDate, err = NewCivilWriteDate(r.FormValue("payment_date"))
+		if err != nil {
+			http.Error(w, "data de pagamento inválida", http.StatusBadRequest)
+			return
+		}
+	}
 
 	if tipo == "TRANSFER" {
 		if origemContaID == "" || destinoContaID == "" {
@@ -7106,15 +7158,16 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 	var oldDateCivil sql.NullString
 	var oldDueDate sql.NullInt64
 	var oldDueDateCivil sql.NullString
+	var oldPaidAt sql.NullInt64
 	var oldContactID sql.NullString
 	var oldNotes string
 
 	err = tx.QueryRow(`
-		SELECT t.type, t.amount, t.account_id, t.destination_account_id, t.status, t.category_id, t.invoice_id, t.invoice_override_id, t.parent_id, t.recurring_rule_id, t.series_id, t.recurrence_sequence, t.installment_number, t.total_installments, a.type, t.attachment_path, t.date, t.date_civil, t.due_date, t.due_date_civil, t.contact_id, t.notes
+		SELECT t.type, t.amount, t.account_id, t.destination_account_id, t.status, t.category_id, t.invoice_id, t.invoice_override_id, t.parent_id, t.recurring_rule_id, t.series_id, t.recurrence_sequence, t.installment_number, t.total_installments, a.type, t.attachment_path, t.date, t.date_civil, t.due_date, t.due_date_civil, t.contact_id, t.notes, t.paid_at
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id AND a.workspace_id = t.workspace_id
 		WHERE t.id = ? AND t.workspace_id = ?
-	`, id, h.WorkspaceID).Scan(&oldTrType, &oldAmount, &oldAccountID, &oldDestAccountID, &oldPaymentStatus, &oldCategoryID, &invoiceID, &invoiceOverrideID, &parentID, &recurringRuleID, &oldSeriesID, &oldRecurrenceSequence, &installmentNumber, &totalInstallments, &oldAccType, &oldAttachmentPath, &oldDateUnix, &oldDateCivil, &oldDueDate, &oldDueDateCivil, &oldContactID, &oldNotes)
+	`, id, h.WorkspaceID).Scan(&oldTrType, &oldAmount, &oldAccountID, &oldDestAccountID, &oldPaymentStatus, &oldCategoryID, &invoiceID, &invoiceOverrideID, &parentID, &recurringRuleID, &oldSeriesID, &oldRecurrenceSequence, &installmentNumber, &totalInstallments, &oldAccType, &oldAttachmentPath, &oldDateUnix, &oldDateCivil, &oldDueDate, &oldDueDateCivil, &oldContactID, &oldNotes, &oldPaidAt)
 	if err != nil {
 		http.Error(w, "transação não encontrada", http.StatusNotFound)
 		return
@@ -7130,21 +7183,44 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 		return
 	}
 
+	editTime := time.Now()
+	if h.testHooks != nil && h.testHooks.editNow != nil {
+		editTime = h.testHooks.editNow()
+	}
+	now := editTime.Unix()
 	scheduleFormPayment := false
 	paymentIntentChanged := oldPaymentStatus != models.PaymentStatusPaid ||
 		oldDateCivilValue != newDateCivil || oldTrType != tipo || oldAccountID != origemContaID
-	if paymentIntentChanged && !invoiceID.Valid {
+	if explicitPaymentDate || (paymentIntentChanged && !invoiceID.Valid) {
 		var requestedAccountType string
-		if err := tx.QueryRow(`SELECT type FROM accounts WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`, origemContaID, h.WorkspaceID).Scan(&requestedAccountType); err == nil {
-			scheduleFormPayment = shouldScheduleFutureFormPayment(civilDate, newStatus, tipo, requestedAccountType)
+		accountErr := tx.QueryRow(`SELECT type FROM accounts WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`, origemContaID, h.WorkspaceID).Scan(&requestedAccountType)
+		if explicitPaymentDate && (accountErr != nil || invoiceID.Valid || requestedAccountType == models.AccountTypeCreditCard) {
+			http.Error(w, "a data de pagamento exige uma conta ativa fora da fatura", http.StatusUnprocessableEntity)
+			return
+		}
+		if accountErr == nil && (!explicitPaymentDate || oldPaymentStatus == models.PaymentStatusPending) {
+			scheduleFormPayment = shouldScheduleFutureFormPayment(paymentDate, newStatus, tipo, requestedAccountType, editTime)
 			if scheduleFormPayment {
 				newStatus = models.PaymentStatusPending
 			}
 		}
 	}
-	if scheduleFormPayment && totalInstallments > 1 && scope != "single" && !recurringRuleID.Valid {
+	if !explicitPaymentDate && scheduleFormPayment && totalInstallments > 1 && scope != "single" && !recurringRuleID.Valid {
 		http.Error(w, "para agendar, aplique a alteração apenas a este lançamento", http.StatusUnprocessableEntity)
 		return
+	}
+	confirmFormPayment := explicitPaymentDate && oldPaymentStatus == models.PaymentStatusPending && !scheduleFormPayment
+	persistPayment := func() bool {
+		var err error
+		if scheduleFormPayment {
+			err = h.scheduleFormPaymentTx(tx, id, paymentDate, now)
+		} else if confirmFormPayment {
+			err = h.confirmFormEditPaymentTx(tx, id, paymentDate, oldPaidAt, now)
+		}
+		if err != nil {
+			http.Error(w, "erro ao registrar a data de pagamento", http.StatusInternalServerError)
+		}
+		return err == nil
 	}
 
 	if isBusiness && fixo && !recurringRuleID.Valid && !dueDateProvided && newStatus != "paid" {
@@ -7250,7 +7326,6 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 			return
 		}
 	}
-	now := time.Now().Unix()
 	var futureDueIntent futureOptionalCivilIntent
 	if scope == "future" && recurringRuleID.Valid {
 		futureDueIntent, err = parseFutureOptionalCivilIntent(isBusiness, dueDateProvided, dueRaw)
@@ -7318,11 +7393,12 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 			}
 			return
 		}
-		if scheduleFormPayment {
-			if err := h.scheduleFormPaymentTx(tx, id, civilDate, now); err != nil {
-				http.Error(w, "erro ao agendar lançamento", http.StatusInternalServerError)
-				return
-			}
+		if (confirmFormPayment || (explicitPaymentDate && scheduleFormPayment)) && !slices.Contains(touchedIDs, id) {
+			http.Error(w, "confirme o pagamento deste lançamento usando o escopo individual", http.StatusConflict)
+			return
+		}
+		if !persistPayment() {
+			return
 		}
 		if err := reconcileInvoicesForTransactionsTx(tx, h.WorkspaceID, touchedIDs, now); err != nil {
 			respondInvoiceCompositionError(w, err)
@@ -7427,11 +7503,12 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 			http.Error(w, "erro ao atualizar recorrencias futuras", http.StatusInternalServerError)
 			return
 		}
-		if scheduleFormPayment {
-			if err := h.scheduleFormPaymentTx(tx, id, civilDate, now); err != nil {
-				http.Error(w, "erro ao agendar lançamento", http.StatusInternalServerError)
-				return
-			}
+		if (confirmFormPayment || (explicitPaymentDate && scheduleFormPayment)) && !slices.Contains(touchedIDs, id) {
+			http.Error(w, "confirme o pagamento deste lançamento usando o escopo individual", http.StatusConflict)
+			return
+		}
+		if !persistPayment() {
+			return
 		}
 		if err := reconcileInvoicesForTransactionsTx(tx, h.WorkspaceID, touchedIDs, now); err != nil {
 			respondInvoiceCompositionError(w, err)
@@ -7464,6 +7541,10 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 	}
 
 	if scope != "single" && (totalInstallments > 1 || recurringRuleID.Valid) {
+		var installmentPayment scopedInstallmentPayment
+		if explicitPaymentDate {
+			installmentPayment = scopedInstallmentPayment{selectedID: id, preserveDates: !dateChanged}
+		}
 		if recurringRuleID.Valid {
 			if err := h.updateRecurringRule(tx, recurringRuleID.String, tipo, newAmount, newDate, descricao, origemContaID, destinoContaID, categoriaID, newStatus, recorrencia, now); err != nil {
 				log.Printf("update recurring rule error: %v", err)
@@ -7474,7 +7555,7 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 		switch scope {
 		case "future":
 			if totalInstallments > 1 {
-				if err := h.updateFutureTransactionSeries(tx, id, parentID, installmentNumber, tipo, newAmount, civilDate, descricao, anotacoes, attachmentPath, origemContaID, destinoContaID, categoriaID, newStatus, dueDateWrite, dueDateCleared, dueDateProvided, contactID, now); err != nil {
+				if err := h.updateFutureTransactionSeries(tx, id, parentID, installmentNumber, tipo, newAmount, civilDate, descricao, anotacoes, attachmentPath, origemContaID, destinoContaID, categoriaID, newStatus, dueDateWrite, dueDateCleared, dueDateProvided, contactID, now, installmentPayment); err != nil {
 					if errors.Is(err, errInvoicePaymentTransactionProtected) {
 						respondInvoicePaymentTransactionProtected(w)
 						return
@@ -7522,7 +7603,7 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 			// Parcelamentos não recorrentes continuam usando o fluxo próprio. Toda
 			// recorrência com scope=all já retornou pelo preflight dedicado acima.
 			if totalInstallments > 1 {
-				if err := h.updateAllTransactionSeries(tx, id, parentID, tipo, newAmount, civilDate, descricao, anotacoes, attachmentPath, origemContaID, destinoContaID, categoriaID, newStatus, dueDateWrite, dueDateCleared, dueDateProvided, contactID, now); err != nil {
+				if err := h.updateAllTransactionSeries(tx, id, parentID, tipo, newAmount, civilDate, descricao, anotacoes, attachmentPath, origemContaID, destinoContaID, categoriaID, newStatus, dueDateWrite, dueDateCleared, dueDateProvided, contactID, now, installmentPayment); err != nil {
 					if errors.Is(err, errInvoicePaymentTransactionProtected) {
 						respondInvoicePaymentTransactionProtected(w)
 						return
@@ -7538,6 +7619,9 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 			}
 		default:
 			http.Error(w, "escopo inválido", http.StatusBadRequest)
+			return
+		}
+		if explicitPaymentDate && !persistPayment() {
 			return
 		}
 		if recurringRuleID.Valid {
@@ -7597,6 +7681,10 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 
 	var newRecurringProjectionRule *recurrenceProjectionRule
 	if fixo && !recurringRuleID.Valid {
+		projectionStatus := strings.ToUpper(newStatus)
+		if explicitPaymentDate {
+			projectionStatus = "PENDING"
+		}
 		ruleID := uuid.NewString()
 		seriesID, err := h.insertRecurringRuleTx(tx, ruleID, tipo, newAmount, civilDate, dueDateWrite, descricao, origemContaID, destinoContaID, categoriaID, newStatus, recorrencia, validatedRecurringRuleContact{ID: contactID, IsBusiness: isBusiness}, now)
 		if err != nil {
@@ -7616,7 +7704,7 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 			StartDate:            newDate,
 			StartDateCivil:       newDateCivil,
 			Frequency:            recorrencia,
-			DefaultPaymentStatus: strings.ToUpper(newStatus),
+			DefaultPaymentStatus: projectionStatus,
 			HasDueDate:           hasDueDate,
 			ContactID:            contactID,
 			IsBusiness:           isBusiness,
@@ -7747,11 +7835,8 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 		http.Error(w, "erro ao atualizar", http.StatusInternalServerError)
 		return
 	}
-	if scheduleFormPayment {
-		if err := h.scheduleFormPaymentTx(tx, id, civilDate, now); err != nil {
-			http.Error(w, "erro ao agendar lançamento", http.StatusInternalServerError)
-			return
-		}
+	if !persistPayment() {
+		return
 	}
 	if newRecurringProjectionRule != nil {
 		if err := h.generateRecurrenceProjection(tx, *newRecurringProjectionRule, now); err != nil {
@@ -7854,7 +7939,12 @@ func (h *TransactionHandler) recurringRuleTotalOccurrencesTx(tx *sql.Tx, ruleID 
 	return &value, nil
 }
 
-func (h *TransactionHandler) updateFutureTransactionSeries(tx *sql.Tx, currentID string, parentID sql.NullString, fromInstallment int64, tipo string, newAmount int64, date CivilWriteDate, descricao string, anotacoes string, attachmentPath string, origemContaID string, destinoContaID string, categoriaID string, newStatus string, dueDate OptionalCivilWriteDate, dueDateCleared bool, dueDateProvided bool, contactID string, now int64) error {
+type scopedInstallmentPayment struct {
+	selectedID    string
+	preserveDates bool
+}
+
+func (h *TransactionHandler) updateFutureTransactionSeries(tx *sql.Tx, currentID string, parentID sql.NullString, fromInstallment int64, tipo string, newAmount int64, date CivilWriteDate, descricao string, anotacoes string, attachmentPath string, origemContaID string, destinoContaID string, categoriaID string, newStatus string, dueDate OptionalCivilWriteDate, dueDateCleared bool, dueDateProvided bool, contactID string, now int64, payment scopedInstallmentPayment) error {
 	if err := date.validate(); err != nil {
 		return fmt.Errorf("invalid civil competence date: %w", err)
 	}
@@ -7948,6 +8038,10 @@ func (h *TransactionHandler) updateFutureTransactionSeries(tx *sql.Tx, currentID
 	}
 
 	for _, old := range installments {
+		itemStatus := newStatus
+		if payment.selectedID != "" && payment.selectedID != old.id {
+			itemStatus = old.paymentStatus
+		}
 		oldDest := ""
 		if old.destinationID.Valid {
 			oldDest = old.destinationID.String
@@ -7960,9 +8054,12 @@ func (h *TransactionHandler) updateFutureTransactionSeries(tx *sql.Tx, currentID
 
 		offset := int(old.installmentNumber - fromInstallment)
 
-		installmentDate, err := date.AddMonths(offset)
-		if err != nil {
-			return fmt.Errorf("updateFutureTransactionSeries: add %d months to competence date: %w", offset, err)
+		installmentDate := date
+		if !payment.preserveDates {
+			installmentDate, err = date.AddMonths(offset)
+			if err != nil {
+				return fmt.Errorf("updateFutureTransactionSeries: add %d months to competence date: %w", offset, err)
+			}
 		}
 		installmentDueDate, err := dueDate.AddMonths(offset)
 		if err != nil {
@@ -7980,23 +8077,23 @@ func (h *TransactionHandler) updateFutureTransactionSeries(tx *sql.Tx, currentID
 		if dueDateUpdateSet || dueDateUpdateClear {
 			if err := execOneTx(tx, `
 				UPDATE transactions
-					SET type = ?, account_id = ?, destination_account_id = ?, amount = ?, date = ?, date_civil = ?, description = ?, notes = ?, attachment_path = ?, category_id = ?, status = ?, due_date = ?, due_date_civil = ?, contact_id = ?, invoice_id = CASE WHEN invoice_override_id IS NOT NULL THEN invoice_override_id ELSE ? END, updated_at = ?
+					SET type = ?, account_id = ?, destination_account_id = ?, amount = ?, date = CASE WHEN ? THEN date ELSE ? END, date_civil = CASE WHEN ? THEN date_civil ELSE ? END, description = ?, notes = ?, attachment_path = ?, category_id = ?, status = ?, due_date = ?, due_date_civil = ?, contact_id = ?, invoice_id = CASE WHEN invoice_override_id IS NOT NULL THEN invoice_override_id ELSE ? END, updated_at = ?
 					WHERE id = ? AND workspace_id = ?
-				`, tipo, origemContaID, destID, newAmount, installmentDate.LegacyUnix(), installmentDate.Civil(), descricao, anotacoes, attachmentPath, catID, newStatus, installmentDueDate.LegacyValue(), installmentDueDate.CivilValue(), contactRef, invoiceID, now, old.id, h.WorkspaceID); err != nil {
+			`, tipo, origemContaID, destID, newAmount, payment.preserveDates, installmentDate.LegacyUnix(), payment.preserveDates, installmentDate.Civil(), descricao, anotacoes, attachmentPath, catID, itemStatus, installmentDueDate.LegacyValue(), installmentDueDate.CivilValue(), contactRef, invoiceID, now, old.id, h.WorkspaceID); err != nil {
 				return fmt.Errorf("update installment: %w", err)
 			}
 		} else {
 			if err := execOneTx(tx, `
 				UPDATE transactions
-					SET type = ?, account_id = ?, destination_account_id = ?, amount = ?, date = ?, date_civil = ?, description = ?, notes = ?, attachment_path = ?, category_id = ?, status = ?, contact_id = ?, invoice_id = CASE WHEN invoice_override_id IS NOT NULL THEN invoice_override_id ELSE ? END, updated_at = ?
+					SET type = ?, account_id = ?, destination_account_id = ?, amount = ?, date = CASE WHEN ? THEN date ELSE ? END, date_civil = CASE WHEN ? THEN date_civil ELSE ? END, description = ?, notes = ?, attachment_path = ?, category_id = ?, status = ?, contact_id = ?, invoice_id = CASE WHEN invoice_override_id IS NOT NULL THEN invoice_override_id ELSE ? END, updated_at = ?
 					WHERE id = ? AND workspace_id = ?
-				`, tipo, origemContaID, destID, newAmount, installmentDate.LegacyUnix(), installmentDate.Civil(), descricao, anotacoes, attachmentPath, catID, newStatus, contactRef, invoiceID, now, old.id, h.WorkspaceID); err != nil {
+			`, tipo, origemContaID, destID, newAmount, payment.preserveDates, installmentDate.LegacyUnix(), payment.preserveDates, installmentDate.Civil(), descricao, anotacoes, attachmentPath, catID, itemStatus, contactRef, invoiceID, now, old.id, h.WorkspaceID); err != nil {
 				return fmt.Errorf("update installment: %w", err)
 			}
 		}
 
-		if newStatus == "paid" {
-			if err := services.ApplyBalanceEffect(tx, h.WorkspaceID, tipo, newAccType, newStatus, newAmount, origemContaID, destinoContaID, now); err != nil {
+		if itemStatus == "paid" {
+			if err := services.ApplyBalanceEffect(tx, h.WorkspaceID, tipo, newAccType, itemStatus, newAmount, origemContaID, destinoContaID, now); err != nil {
 				return fmt.Errorf("apply installment balance: %w", err)
 			}
 		}
@@ -8005,12 +8102,12 @@ func (h *TransactionHandler) updateFutureTransactionSeries(tx *sql.Tx, currentID
 	return nil
 }
 
-func (h *TransactionHandler) updateAllTransactionSeries(tx *sql.Tx, currentID string, parentID sql.NullString, tipo string, newAmount int64, date CivilWriteDate, descricao string, anotacoes string, attachmentPath string, origemContaID string, destinoContaID string, categoriaID string, newStatus string, dueDate OptionalCivilWriteDate, dueDateCleared bool, dueDateProvided bool, contactID string, now int64) error {
+func (h *TransactionHandler) updateAllTransactionSeries(tx *sql.Tx, currentID string, parentID sql.NullString, tipo string, newAmount int64, date CivilWriteDate, descricao string, anotacoes string, attachmentPath string, origemContaID string, destinoContaID string, categoriaID string, newStatus string, dueDate OptionalCivilWriteDate, dueDateCleared bool, dueDateProvided bool, contactID string, now int64, payment scopedInstallmentPayment) error {
 	rootID := currentID
 	if parentID.Valid {
 		rootID = parentID.String
 	}
-	return h.updateFutureTransactionSeries(tx, rootID, sql.NullString{String: rootID, Valid: true}, 1, tipo, newAmount, date, descricao, anotacoes, attachmentPath, origemContaID, destinoContaID, categoriaID, newStatus, dueDate, dueDateCleared, dueDateProvided, contactID, now)
+	return h.updateFutureTransactionSeries(tx, rootID, sql.NullString{String: rootID, Valid: true}, 1, tipo, newAmount, date, descricao, anotacoes, attachmentPath, origemContaID, destinoContaID, categoriaID, newStatus, dueDate, dueDateCleared, dueDateProvided, contactID, now, payment)
 }
 
 func (h *TransactionHandler) updateRecurringRule(tx *sql.Tx, ruleID string, tipo string, newAmount int64, newDate int64, descricao string, origemContaID string, destinoContaID string, categoriaID string, newStatus string, recurrenceFrequency string, now int64) error {

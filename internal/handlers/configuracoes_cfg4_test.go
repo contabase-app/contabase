@@ -159,7 +159,7 @@ func TestConfiguracoesCfg4KeepsHTMXAndFormContracts(t *testing.T) {
 
 	for _, want := range []string{
 		`hx-get="/configuracoes/contas/{{.ID}}/conciliar" hx-target="closest article" hx-swap="outerHTML"`,
-		`hx-get="/configuracoes/contas/{{.ID}}/formulario"`,
+		`data-account-edit-url="/configuracoes/contas/{{.ID}}/formulario?drawer=1"`,
 		`hx-target="closest article" hx-swap="outerHTML"`,
 		`data-money-mask="signed"`,
 		`name="balance_version"`,

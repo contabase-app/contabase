@@ -234,7 +234,7 @@ func TestB7GateCancellationCompensatesIntegrally(t *testing.T) {
 		"Cancelada", "Cancelamento confirmado", "Gate D integral motivo", "Investimento A", "Corrente A",
 		"R$ 1.234,56", "R$ 1.998.765,44", "R$ 2.000.000,00", "R$ 0,00",
 		"Consultar transferência compensatória", `href="/transacoes/` + compensationID + `"`,
-		"Compras e reaplicações", `href="/transacoes/` + services.InvestmentPurchaseTransferPrefix + "initial:" + id + `"`,
+		"Compras e aportes", `href="/transacoes/` + services.InvestmentPurchaseTransferPrefix + "initial:" + id + `"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("cancelled detail missing %q", want)

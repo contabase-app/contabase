@@ -16,6 +16,9 @@ concurrency:
 jobs:
   prepare:
     name: Validate public candidate
+    # GitHub-only. Gitea also reads .github/workflows; the guard requires both
+    # GitHub.com and the public repository identity, never a private staging repo.
+    if: github.server_url == 'https://github.com' && github.repository == 'contabase-app/contabase'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -74,6 +77,7 @@ jobs:
   backup-restore-portability:
     name: Backup/restore portability (${{ matrix.stat_family }})
     needs: prepare
+    if: github.server_url == 'https://github.com' && github.repository == 'contabase-app/contabase'
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +107,7 @@ jobs:
   backup-restore-busybox:
     name: Backup/restore portability (BusyBox)
     needs: prepare
+    if: github.server_url == 'https://github.com' && github.repository == 'contabase-app/contabase'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -121,6 +126,7 @@ jobs:
       - prepare
       - backup-restore-portability
       - backup-restore-busybox
+    if: github.server_url == 'https://github.com' && github.repository == 'contabase-app/contabase'
     runs-on: ubuntu-latest
     timeout-minutes: 40
 

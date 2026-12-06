@@ -6,7 +6,7 @@
 <main id="main-content" class="cb-v2-main investment-page" data-page-section="investments" data-page-title="{{.Title}}">
     {{template "app-v2-appbar" .}}
     <noscript><span class="investment-nojs"></span></noscript>
-    <div class="investment-content">
+    <div class="investment-content investment-detail">
         <header class="investment-heading ui-page-header">
             <div class="investment-heading-copy">
                 <div class="investment-header-top">
@@ -14,22 +14,38 @@
                     <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-privacy-toggle aria-pressed="false" aria-label="Ocultar valores financeiros" data-tooltip-hover data-tooltip-text="Ocultar valores financeiros"><i data-lucide="eye" data-privacy-icon aria-hidden="true"></i></button>
                 </div>
                 <h1 class="ui-page-title">{{.Detail.Investment.Name}}</h1>
-                <p class="ui-page-description">{{with .Detail.Investment.Institution}}{{.}} · {{end}}{{.Detail.Investment.Kind}} <span class="ui-badge {{if .Cancelled}}ui-badge--danger{{else if and (eq .Detail.Investment.Status "ATIVA") (not .Detail.Investment.ArchivedAt)}}ui-badge--success{{else}}ui-badge--neutral{{end}}">{{if .Cancelled}}Cancelada{{else if .Detail.Investment.ArchivedAt}}Arquivada{{else if eq .Detail.Investment.Status "ATIVA"}}Ativa{{else}}Encerrada{{end}}</span></p>
+                <p class="ui-page-description">{{with .Detail.Investment.Institution}}{{.}} · {{end}}{{.DetailType}} <span class="ui-badge {{if .Cancelled}}ui-badge--danger{{else if and (eq .Detail.Investment.Status "ATIVA") (not .Detail.Investment.ArchivedAt)}}ui-badge--success{{else}}ui-badge--neutral{{end}}">{{if .Cancelled}}Cancelada{{else if .Detail.Investment.ArchivedAt}}Arquivada{{else if eq .Detail.Investment.Status "ATIVA"}}Ativa{{else}}Encerrada{{end}}</span></p>
                 <p class="investment-account-context">Conta de investimento: <strong>{{.InvestmentAccountName}}</strong>{{if .InvestmentAccountArchived}} · arquivada{{end}}</p>
             </div>
         </header>
         {{if .Success}}<p role="status" class="investment-note is-confirm">{{.Success}}</p>{{end}}
         {{if .Cancelled}}{{with .PurchaseForm.Error}}<p role="alert" class="investment-feedback">{{.}}</p>{{end}}{{with .WithdrawalForm.Error}}<p role="alert" class="investment-feedback">{{.}}</p>{{end}}{{end}}
-        <section aria-label="Resumo financeiro do investimento">
-            <dl class="investment-metrics investment-detail-metrics">
-                <div><dt>Total de compras realizadas</dt><dd data-sensitive>{{.Principal}}<p>{{.Detail.PurchaseCount}} {{if eq .Detail.PurchaseCount 1}}compra{{else}}compras{{end}} · {{.Detail.MaintainedPurchaseCount}} em carteira · Inicial em <time datetime="{{.Detail.Investment.AppliedDate}}">{{.AppliedDateLabel}}</time></p></dd></div>
-                <div><dt>Última posição conhecida</dt><dd{{if not .PositionDateISO}} class="is-unknown"{{end}} data-sensitive>{{.CurrentValue}}<p>{{if .PositionDateISO}}Posição em <time datetime="{{.PositionDateISO}}">{{.PositionDateLabel}}</time>{{else}}Sem valor patrimonial conhecido{{end}}</p>{{if .Detail.PositionStale}}<p>{{if .Detail.Withdrawals}}Desatualizada em relação às operações. Há compra ou retirada posterior à última posição.{{else}}Desatualizada em relação às compras. Informe uma nova posição.{{end}}</p>{{end}}</dd></div>
-                <div>{{if .Detail.Withdrawals}}<dt>Total recebido em retiradas</dt><dd data-sensitive>{{.TotalWithdrawn}}<p>Recebimentos registrados, sem somar à posição</p></dd>{{else}}<dt>Diferença patrimonial</dt><dd class="{{.ReturnTone}}" data-sensitive>{{.GrossYield}}<p>{{if .Detail.DifferenceAvailable}}Em relação ao total de compras{{else if .Detail.PositionStale}}A posição é anterior à última compra{{else}}Indisponível{{end}}</p></dd>{{end}}</div>
-                <div><dt>Vencimento</dt><dd>{{if .MaturityDateLabel}}<time datetime="{{.MaturityDateISO}}">{{.MaturityDateLabel}}</time>{{else}}Sem data{{end}}<p>{{.MaturityLabel}}</p></dd></div>
+        <section class="investment-balance-panel" aria-label="Resumo da aplicação">
+            <dl class="investment-balance-strip is-three">
+                <div data-investment-indicator="patrimony-total">
+                    <dt>Valor atual</dt>
+                    <dd><strong {{if ne .Application.Position "Indisponível"}}data-sensitive{{end}}>{{.Application.Position}}</strong></dd>
+                    {{with .Application.State}}<dd class="investment-account-caption">{{.}}</dd>{{end}}
+                    {{if eq .CurrentValue .Application.Position}}
+                        {{if .PositionDateISO}}<dd class="investment-account-caption">Data de referência: <time datetime="{{.PositionDateISO}}">{{.PositionDateLabel}}</time></dd>{{end}}
+                        {{else if ne .CurrentValue "Sem valor registrado"}}<dd class="investment-account-caption">Último valor informado: <span data-sensitive>{{.CurrentValue}}</span>{{if .PositionDateISO}} · <time datetime="{{.PositionDateISO}}">{{.PositionDateLabel}}</time>{{end}}</dd>{{end}}
+                    {{if and (eq .Application.Position "Indisponível") .Application.Reason}}<dd class="investment-account-caption">{{.Application.Reason}}</dd>{{end}}
+                </div>
+                <div data-investment-indicator="patrimony-nominal">
+                    <dt>Valorização{{if eq .Detail.Investment.Status "RESGATADA"}} no encerramento{{end}}</dt>
+                    <dd><strong class="{{.Application.VariationTone}}" {{if .Application.VariationComparable}}data-sensitive{{end}}>{{.Application.Variation}}</strong></dd>
+                    {{if .Application.Percent}}<dd class="investment-account-caption"><span data-sensitive>{{.Application.Percent}}</span> sobre o capital aplicado</dd>{{else if .Application.VariationComparable}}<dd class="investment-account-caption">Em relação ao capital aplicado</dd>{{else if ne .Application.Position "Indisponível"}}{{with .Application.Reason}}<dd class="investment-account-caption">{{.}}</dd>{{end}}{{end}}
+                </div>
+                <div data-investment-indicator="patrimony-principal">
+                    <dt>Capital aplicado{{if eq .Application.Capital "Indisponível"}} registrado{{end}}</dt>
+                    <dd><strong data-sensitive>{{.Principal}}</strong></dd>
+                </div>
             </dl>
-            <p class="investment-note">Valores informados manualmente. A diferença patrimonial não representa lucro realizado, retorno líquido ou rentabilidade. {{if .Funded}}Compras com transferência automática movem o valor da origem para a conta de investimento; compras sem movimentação automática não alteram o saldo das contas. O total aplicado não é uma cotação de mercado.{{else}}Registros anteriores sem transferência vinculada não movimentam o saldo das contas.{{end}}</p>
+            <div class="investment-summary-footer investment-account-caption">
+                {{if .PositionDateISO}}<span>Valor informado em <time datetime="{{.PositionDateISO}}">{{.PositionDateLabel}}</time></span>{{end}}
+                <span>{{.Detail.PurchaseCount}} {{if eq .Detail.PurchaseCount 1}}compra{{else}}compras{{end}} · {{.Detail.MaintainedPurchaseCount}} em carteira</span>
+            </div>
         </section>
-        {{if eq .Detail.MaintainedPurchaseCount 0}}<p class="investment-note">Nenhuma compra atualmente em carteira</p>{{end}}
         {{if .Cancelled}}
         <section class="ui-panel investment-history investment-cancellation-receipt" aria-labelledby="investment-cancellation-title">
             <h2 id="investment-cancellation-title">Cancelamento confirmado</h2>
@@ -62,103 +78,138 @@
         {{end}}
         {{if and (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}
         <nav class="investment-actions" aria-label="Ações do investimento">
-            {{if not .Detail.Investment.ArchivedAt}}<button type="button" class="ui-btn ui-btn--primary" data-investment-open="investment-purchase-panel"><span aria-hidden="true">+</span> Reaplicar</button>{{end}}
-            {{if and (not .Funded) (not .Detail.Investment.ArchivedAt) .WithdrawalForm.Options}}<button type="button" class="ui-btn ui-btn--secondary" data-investment-open="investment-withdrawal-panel">Retirar</button>{{end}}
-            <button type="button" class="ui-btn ui-btn--primary" data-investment-open="investment-position-panel"><span aria-hidden="true">＋</span> Atualizar posição</button>
-            <button type="button" class="ui-btn ui-btn--secondary" data-investment-open="investment-edit-panel">Editar dados</button>
-            {{if not .Funded}}<button type="button" class="ui-btn ui-btn--ghost investment-action-admin" data-investment-open="investment-redeem-panel">Finalizar acompanhamento</button>{{end}}
-            {{if .CancellationEligible}}<button type="button" class="ui-btn ui-btn--secondary" data-investment-open="investment-cancel-panel">Cancelar aplicação</button>{{else if .CancellationBlockers}}<div class="investment-cancel-unavailable" data-investment-cancel-unavailable><button type="button" class="ui-btn ui-btn--secondary" disabled aria-describedby="investment-cancel-blockers">Cancelar aplicação</button><div id="investment-cancel-blockers" class="investment-cancel-blockers"><p><strong>Cancelamento indisponível</strong></p><ul>{{range .CancellationBlockers}}<li>{{.}}</li>{{end}}</ul>{{if .CancellationNote}}<p>{{.CancellationNote}}</p>{{end}}</div></div>{{end}}
-            {{if .RecordCancellationEligible}}<button type="button" class="ui-btn ui-btn--secondary" data-investment-open="investment-cancel-record-panel">Cancelar registro</button>{{else if .RecordCancellationBlockers}}<div class="investment-cancel-unavailable" data-investment-cancel-unavailable><button type="button" class="ui-btn ui-btn--secondary" disabled aria-describedby="investment-cancel-record-blockers">Cancelar registro</button><div id="investment-cancel-record-blockers" class="investment-cancel-blockers"><p><strong>Cancelamento do registro indisponível</strong></p><ul>{{range .RecordCancellationBlockers}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
+            <button type="button" class="ui-btn ui-btn--primary" data-investment-quick-action="atualizar-posicao" data-investment-open="investment-position-panel">Atualizar valor</button>
+            {{if not .Detail.Investment.ArchivedAt}}<button type="button" class="ui-btn ui-btn--secondary" data-investment-quick-action="novo-aporte" data-investment-open="investment-purchase-panel">Novo aporte</button>{{end}}
+            {{if and .CanRedeem .WithdrawalForm.Options}}<button type="button" class="ui-btn ui-btn--secondary" data-investment-quick-action="resgatar-investimento" data-investment-open="investment-withdrawal-panel">Registrar resgate</button>{{end}}
+            <details class="investment-row-menu investment-action-menu" data-investment-menu>
+                <summary class="ui-btn ui-btn--secondary" aria-label="Mais ações"><i data-lucide="ellipsis-vertical" aria-hidden="true"></i></summary>
+                <ul>
+                    <li><button type="button" data-investment-quick-action="editar-investimento" data-investment-open="investment-edit-panel">Editar dados</button></li>
+                    {{if not .Funded}}<li><button type="button" data-investment-open="investment-redeem-panel">Finalizar acompanhamento</button></li>{{end}}
+                    {{if .CancellationEligible}}<li><button type="button" data-investment-open="investment-cancel-panel">Cancelar aplicação</button></li>
+                    {{else if .CancellationBlockers}}<li class="investment-menu-blocked"><button type="button" disabled aria-describedby="investment-cancel-blockers">Cancelar aplicação</button>
+                        <div id="investment-cancel-blockers" class="investment-menu-blockers"><p><strong>Cancelamento indisponível</strong></p><ul>{{range .CancellationBlockers}}<li>{{.}}</li>{{end}}</ul>{{if .CancellationNote}}<p>{{.CancellationNote}}</p>{{end}}</div></li>{{end}}
+                    {{if .RecordCancellationEligible}}<li><button type="button" data-investment-open="investment-cancel-record-panel">Cancelar registro</button></li>
+                    {{else if .RecordCancellationBlockers}}<li class="investment-menu-blocked"><button type="button" disabled aria-describedby="investment-cancel-record-blockers">Cancelar registro</button>
+                        <div id="investment-cancel-record-blockers" class="investment-menu-blockers"><p><strong>Cancelamento do registro indisponível</strong></p><ul>{{range .RecordCancellationBlockers}}<li>{{.}}</li>{{end}}</ul></div></li>{{end}}
+                </ul>
+            </details>
         </nav>
+        {{if .Funded}}<p class="investment-note">O resgate deste investimento está indisponível porque há aportes com transferência vinculada.</p>{{end}}
         {{end}}
-        <section id="investment-adjusted-variation" class="ui-panel investment-history" aria-labelledby="investment-adjusted-title">
-            <h2 id="investment-adjusted-title">Variação ajustada</h2>
-            <p>Variação ajustada pelas operações registradas</p>
-            {{if .Detail.AdjustedVariation.Available}}
-            <p><strong data-sensitive>{{.AdjustedVariationValue}}</strong></p>
-            <p>Período: <time datetime="{{.Detail.AdjustedVariation.PreviousDate}}">{{.AdjustedVariationStart}}</time> a <time datetime="{{.Detail.AdjustedVariation.CurrentDate}}">{{.AdjustedVariationEnd}}</time></p>
-            {{else}}
-            <p><strong>Variação indisponível</strong></p>
-            <p>{{.Detail.AdjustedVariation.Reason}}</p>
-            {{end}}
-            <p>Considera as posições informadas, compras e retiradas registradas no período. Não representa rentabilidade líquida.</p>
+        <section class="ui-panel investment-history" aria-labelledby="investment-evolution-title">
+            <h2 id="investment-evolution-title">Evolução do investimento</h2>
+            {{if .Valuations}}
+                {{if eq 1 (len .Valuations)}}
+                {{range .Valuations}}
+                <div class="investment-evolution-latest">
+                    <p>Último valor informado: <strong data-sensitive>{{.Value}}</strong></p>
+                    <p class="investment-account-caption">Data da posição: <time datetime="{{.DateISO}}">{{.Date}}</time></p>
+                </div>
+                {{end}}
+                <p class="investment-note">Registre pelo menos dois valores para acompanhar a evolução do investimento.</p>
+                {{else}}
+                <p class="text-sm">Somente valores registrados, em ordem de data. Datas sem registro não têm valor conhecido.</p>
+                <div class="investment-history-scroll"><table class="investment-history-table"><thead><tr><th scope="col" class="p-3">Data</th><th scope="col" class="p-3 text-right">Valor informado</th></tr></thead><tbody>{{range .Valuations}}<tr><td class="p-3"><time datetime="{{.DateISO}}">{{.Date}}</time></td><td class="p-3 text-right" data-sensitive>{{.Value}}</td></tr>{{end}}</tbody></table></div>
+                {{end}}
+            {{else}}<p class="investment-note">Você ainda não informou o valor atual desta aplicação.</p>{{end}}
+            <div class="investment-evolution-variation" id="investment-adjusted-variation">
+                <p>Variação ajustada pelas operações registradas</p>
+                {{if .Detail.AdjustedVariation.Available}}
+                <p><strong data-sensitive>{{.AdjustedVariationValue}}</strong> <small>Período: <time datetime="{{.Detail.AdjustedVariation.PreviousDate}}">{{.AdjustedVariationStart}}</time> a <time datetime="{{.Detail.AdjustedVariation.CurrentDate}}">{{.AdjustedVariationEnd}}</time></small></p>
+                {{else}}
+                <p><strong>Variação indisponível</strong></p>
+                <p class="investment-account-caption">{{.Detail.AdjustedVariation.Reason}}</p>
+                {{end}}
+                <p class="investment-account-caption">Considera as posições, os aportes e os resgates registrados no período.</p>
+            </div>
         </section>
         <section class="ui-panel investment-history" aria-labelledby="investment-purchases-title">
-            <h2 id="investment-purchases-title">Compras e reaplicações</h2>
-            <p>Cada compra preserva seu valor, nota e condições. Histórico em ordem cronológica.</p>
+            <h2 id="investment-purchases-title">Compras e aportes</h2>
+            <p class="investment-account-caption">{{.Detail.PurchaseCount}} {{if eq .Detail.PurchaseCount 1}}operação registrada{{else}}operações registradas{{end}}, em ordem cronológica.{{if eq .Detail.MaintainedPurchaseCount 0}} Nenhuma compra atualmente em carteira.{{end}}</p>
             {{if .Cancelled}}{{if .CancellationRecord}}<p class="investment-note">Histórico original preservado. O cancelamento do registro está no recibo acima e nenhuma movimentação financeira foi realizada.</p>{{else}}<p class="investment-note">Histórico original preservado. O cancelamento e a transferência compensatória estão registrados no recibo acima.</p>{{end}}{{end}}
             <ol class="investment-purchases">
-                {{range .Purchases}}<li{{if .Reversed}} class="is-reversed"{{end}}>
-                    <div class="investment-purchase-heading"><div><time datetime="{{.PurchaseDate}}">{{.Date}}</time> <span class="ui-badge {{if .Reversed}}ui-badge--warning{{else}}ui-badge--neutral{{end}}">{{if .Reversed}}Estornada{{else if .IsInitial}}Inicial{{else}}Reaplicação{{end}}</span></div><strong data-sensitive>{{.Value}}</strong></div>
-                    <dl class="investment-purchase-terms">
-                        {{if .Reversed}}<div><dt>Composição atual</dt><dd>Estornada · fora do principal ativo</dd></div>{{else}}<div><dt>Composição atual</dt><dd>{{if .Closed}}Integralmente retirada{{else}}Em carteira · Principal remanescente: <span data-sensitive>{{.RemainingPrincipal}}</span>{{end}}</dd></div>{{end}}
-                        <div><dt>Movimentação</dt><dd>{{if .TransferID}}Transferência automática{{else}}Sem movimentação automática{{end}}</dd></div>
-                        {{if .TransferID}}<div><dt>Origem da aplicação</dt><dd>{{.SourceAccountName}}</dd></div><div><dt>Transferência</dt><dd><a class="underline" href="/transacoes/{{.TransferID}}">Consultar lançamento</a></dd></div>{{end}}
-                        <div><dt>Nota de negociação</dt><dd>{{if .NoteReference}}{{.NoteReference}}{{else}}Não informada{{end}}</dd></div>
-                        {{if eq .ConditionsSource "LEGACY_UNKNOWN"}}<div><dt>Condições originais</dt><dd>Não disponíveis no registro legado. Os dados atuais do investimento podem ter sido editados.</dd></div>
-                        {{else}}
-                        <div><dt>Produto/tipo</dt><dd>{{with .Kind}}{{.}}{{end}}</dd></div>
-                        <div><dt>Instituição</dt><dd>{{with .Institution}}{{.}}{{else}}Não informada{{end}}</dd></div>
-                        <div><dt>Vencimento</dt><dd>{{if .MaturityDate}}<time datetime="{{.MaturityDate}}">{{.Maturity}}</time>{{else}}Sem data{{end}}</dd></div>
-                        <div><dt>Tributação</dt><dd>{{.TaxLabel}}</dd></div>
-                        {{with .ConditionsNote}}<div><dt>Condições específicas</dt><dd>{{.}}</dd></div>{{end}}
-                        {{end}}
-                    </dl>
-                    {{if .Reversed}}<p class="investment-purchase-reversal-note">Estornada em {{.ReversalDate}}. O histórico da compra foi preservado e o valor não integra o total de compras em carteira.{{if .ReversalTransactionID}} <a class="underline" href="/transacoes/{{.ReversalTransactionID}}">Consultar transferência compensatória</a>.{{end}}</p>
-                    {{else if .ReversalCandidate}}<p class="investment-purchase-actions"><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-investment-reversal-open data-reversal-purchase-id="{{.ID}}" data-reversal-purchase-label="{{.Date}} · {{.Value}}{{if .TransferID}} · Transferência automática{{else}} · Sem movimentação automática{{end}}">Estornar compra</button></p>
-                    {{end}}
+                {{range .Purchases}}<li class="investment-operation{{if .Reversed}} is-reversed{{end}}">
+                    <details class="investment-operation-details">
+                        <summary>
+                            <span class="investment-operation-id"><span class="ui-badge {{if .Reversed}}ui-badge--warning{{else}}ui-badge--neutral{{end}}">{{if .Reversed}}Estornada{{else if .IsInitial}}Inicial{{else}}Aporte{{end}}</span><time datetime="{{.PurchaseDate}}">{{.Date}}</time></span>
+                            <strong data-sensitive>{{.Value}}</strong>
+                            <i data-lucide="chevron-down" aria-hidden="true"></i>
+                        </summary>
+                        <div class="investment-operation-body">
+                            <dl class="investment-purchase-terms">
+                                {{if .Reversed}}<div><dt>Composição atual</dt><dd>Estornada · fora do principal ativo</dd></div>{{else}}<div><dt>Composição atual</dt><dd>{{if .Closed}}Integralmente retirada{{else}}Em carteira · Capital original ainda investido: <span data-sensitive>{{.RemainingPrincipal}}</span>{{end}}</dd></div>{{end}}
+                                <div><dt>Movimentação</dt><dd>{{if .TransferID}}Transferência automática{{else}}Sem movimentação automática{{end}}</dd></div>
+                                {{if .TransferID}}<div><dt>Origem da aplicação</dt><dd>{{.SourceAccountName}}</dd></div><div><dt>Transferência</dt><dd><a class="underline" href="/transacoes/{{.TransferID}}">Consultar lançamento</a></dd></div>{{end}}
+                                <div><dt>Nota de negociação</dt><dd>{{if .NoteReference}}{{.NoteReference}}{{else}}Não informada{{end}}</dd></div>
+                                {{if eq .ConditionsSource "LEGACY_UNKNOWN"}}<div><dt>Condições originais</dt><dd>Não disponíveis no registro legado. Os dados atuais do investimento podem ter sido editados.</dd></div>
+                                {{else}}
+                                <div><dt>Tipo</dt><dd>{{with .Kind}}{{.}}{{end}}</dd></div>
+                                <div><dt>Instituição</dt><dd>{{with .Institution}}{{.}}{{else}}Não informada{{end}}</dd></div>
+                                <div><dt>Vencimento</dt><dd>{{if .MaturityDate}}<time datetime="{{.MaturityDate}}">{{.Maturity}}</time>{{else}}Sem data{{end}}</dd></div>
+                                <div><dt>Tributação</dt><dd>{{.TaxLabel}}</dd></div>
+                                {{with .ConditionsNote}}<div><dt>Condições específicas</dt><dd>{{.}}</dd></div>{{end}}
+                                {{end}}
+                            </dl>
+                            {{if .Reversed}}<p class="investment-purchase-reversal-note">Estornada em {{.ReversalDate}}. O histórico da compra foi preservado e o valor não integra o total de compras em carteira.{{if .ReversalTransactionID}} <a class="underline" href="/transacoes/{{.ReversalTransactionID}}">Consultar transferência compensatória</a>.{{end}}</p>
+                            {{else if .ReversalCandidate}}<p class="investment-purchase-actions"><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-investment-reversal-open data-reversal-purchase-id="{{.ID}}" data-reversal-purchase-amount="{{.Value}}" data-reversal-purchase-label="{{.Date}}{{if .TransferID}} · Transferência automática{{else}} · Sem movimentação automática{{end}}">Estornar compra</button></p>
+                            {{end}}
+                        </div>
+                    </details>
                 </li>{{end}}
             </ol>
         </section>
         <section class="ui-panel investment-history" aria-labelledby="investment-withdrawals-title">
-            <h2 id="investment-withdrawals-title">Retiradas</h2>
-            {{if .Withdrawals}}<ol class="investment-purchases">
-                {{range .Withdrawals}}<li>
-                    <div class="investment-purchase-heading"><div><time datetime="{{.DateISO}}">{{.Date}}</time> <span class="ui-badge ui-badge--neutral">{{.Mode}}</span></div><strong data-sensitive>{{.Received}}</strong></div>
-                    <ul class="investment-withdrawal-allocations">{{range .Allocations}}<li><p>{{.Purchase}}</p><p>Recebido: <span data-sensitive>{{.Received}}</span> · Principal baixado: <span data-sensitive>{{.Principal}}</span>{{if .Closed}} · Compra integralmente retirada{{end}}</p></li>{{end}}</ul>
-                    {{with .Note}}<p>{{.}}</p>{{end}}
+            <h2 id="investment-withdrawals-title">Resgates</h2>
+            {{if .Withdrawals}}<p class="investment-account-caption">Total recebido em resgates <strong data-sensitive>{{.TotalWithdrawn}}</strong></p><ol class="investment-purchases">
+                {{range .Withdrawals}}<li class="investment-operation">
+                    <details class="investment-operation-details">
+                        <summary>
+                            <span class="investment-operation-id"><span class="ui-badge ui-badge--neutral">{{.Mode}}</span><time datetime="{{.DateISO}}">{{.Date}}</time></span>
+                            <strong data-sensitive>{{.Received}}</strong>
+                            <i data-lucide="chevron-down" aria-hidden="true"></i>
+                        </summary>
+                        <div class="investment-operation-body">
+                            <ul class="investment-withdrawal-allocations">{{range .Allocations}}<li><p>{{.Purchase}}</p><p>Valor recebido: <span data-sensitive>{{.Received}}</span> · Capital resgatado: <span data-sensitive>{{.Principal}}</span>{{if .Closed}} · Aplicação integralmente resgatada{{end}}</p></li>{{end}}</ul>
+                            {{with .Note}}<p class="investment-note">{{.}}</p>{{end}}
+                        </div>
+                    </details>
                 </li>{{end}}
-            </ol>{{else}}<p>Nenhuma retirada registrada. Encerramentos administrativos anteriores não representam retiradas.</p>{{end}}
-        </section>
-        <div class="investment-detail-layout">
-        <section class="ui-panel investment-history" aria-labelledby="investment-history-title"><h2 id="investment-history-title" class="text-lg font-semibold">Histórico e evolução das posições</h2>
-            <p class="text-sm">Somente posições registradas, em ordem de data. Datas sem registro não têm valor conhecido.</p>
-            {{if .Valuations}}<div class="investment-history-scroll"><table class="investment-history-table"><thead><tr><th scope="col" class="p-3">Data</th><th scope="col" class="p-3 text-right">Valor informado</th></tr></thead><tbody>{{range .Valuations}}<tr><td class="p-3"><time datetime="{{.DateISO}}">{{.Date}}</time></td><td class="p-3 text-right" data-sensitive>{{.Value}}</td></tr>{{end}}</tbody></table></div>
-            {{else}}<div class="investment-history-empty"><p>Você ainda não informou o valor atual desta aplicação.</p>{{if and (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}<button type="button" class="ui-btn ui-btn--primary" data-investment-open="investment-position-panel">Atualizar posição</button>{{end}}</div>{{end}}
+            </ol>{{else}}<p class="investment-account-caption">Nenhum resgate registrado.</p>{{end}}
         </section>
         <section class="ui-panel investment-information" aria-label="Dados do investimento">
             <h2>Informações do investimento</h2>
             <dl>
                 <div><dt>Conta de investimento</dt><dd>{{.InvestmentAccountName}}{{if .InvestmentAccountArchived}} · arquivada{{end}}</dd></div>
                 <div><dt>Instituição</dt><dd>{{with .Detail.Investment.Institution}}{{.}}{{else}}Não informada{{end}}</dd></div>
-                <div><dt>Tipo</dt><dd>{{.Detail.Investment.Kind}}</dd></div>
+                <div><dt>Tipo</dt><dd>{{.DetailType}}</dd></div>
                 <div><dt>Data da aplicação</dt><dd><time datetime="{{.Detail.Investment.AppliedDate}}">{{.AppliedDateLabel}}</time></dd></div>
                 <div><dt>Vencimento</dt><dd>{{if .MaturityDateLabel}}<time datetime="{{.MaturityDateISO}}">{{.MaturityDateLabel}}</time> · {{end}}{{.MaturityLabel}}</dd></div>
-                <div><dt>Regime de tributação</dt><dd>{{if eq .Detail.Investment.TaxRegime "IR_REGRESSIVO"}}IR regressivo{{else if eq .Detail.Investment.TaxRegime "ISENTO_PF"}}Isento para pessoa física{{else}}Manual{{end}}</dd></div>
+                <div><dt>Tributação</dt><dd>{{if eq .Detail.Investment.TaxRegime "IR_REGRESSIVO"}}IR regressivo{{else if eq .Detail.Investment.TaxRegime "ISENTO_PF"}}Isento para pessoa física{{else}}Manual{{end}}</dd></div>
                 <div><dt>Status</dt><dd>{{if .Cancelled}}Cancelada{{else if .Detail.Investment.ArchivedAt}}Arquivada{{else if eq .Detail.Investment.Status "ATIVA"}}Ativa{{else}}Encerrada{{end}}</dd></div>
             </dl>
-            <div class="investment-information-note"><h3>Observações de rentabilidade</h3><p>{{with .Detail.Investment.YieldNote}}{{.}}{{else}}Não informadas{{end}}</p></div>
+            <div class="investment-information-note"><h3>Observações</h3><p>{{with .Detail.Investment.YieldNote}}{{.}}{{else}}Não informadas{{end}}</p></div>
         </section>
-        </div>
+        {{template "investment-source-panel" .SourcePanel}}
         {{if and (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}
         {{if not .Detail.Investment.ArchivedAt}}
         {{if .WithdrawalForm.Options}}
-        <dialog id="investment-withdrawal-panel" class="investment-drawer" aria-labelledby="investment-withdrawal-title" data-investment-panel {{if .WithdrawalForm.Error}}data-investment-reopen{{end}}>
-            <div class="investment-drawer-heading"><div><h2 id="investment-withdrawal-title">Retirar</h2><p>Registre o recebimento e as compras afetadas.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar retirada">✕</button></div>
+        <dialog id="investment-withdrawal-panel" class="investment-drawer" aria-labelledby="resgatar-investimento" data-investment-panel {{if .WithdrawalForm.Error}}data-investment-reopen{{end}}>
+            <div class="investment-drawer-heading"><div><h2 id="resgatar-investimento">Registrar resgate</h2><p>Informe o tipo, a data, o valor recebido e as aplicações.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar resgate">✕</button></div>
             {{template "investimento-retirada-form" .WithdrawalForm}}
         </dialog>
         {{end}}
-        <dialog id="investment-purchase-panel" class="investment-drawer" aria-labelledby="investment-purchase-title" data-investment-panel {{if .PurchaseForm.Error}}data-investment-reopen{{end}}>
-            <div class="investment-drawer-heading"><div><h2 id="investment-purchase-title">Reaplicar</h2><p>Registre uma nova compra neste investimento, na mesma conta financeira.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar reaplicação">✕</button></div>
+        <dialog id="investment-purchase-panel" class="investment-drawer" aria-labelledby="novo-aporte" data-investment-panel {{if .PurchaseForm.Error}}data-investment-reopen{{end}}>
+            <div class="investment-drawer-heading"><div><h2 id="novo-aporte">Novo aporte</h2><p>Registre uma nova compra neste investimento, na mesma conta financeira.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar aporte">✕</button></div>
             {{template "investimento-compra-form" .PurchaseForm}}
         </dialog>
         {{end}}
-        <dialog id="investment-position-panel" class="investment-drawer" aria-labelledby="investment-position-title" data-investment-panel>
-            <div class="investment-drawer-heading"><div><h2 id="investment-position-title">Atualizar posição</h2><p>Registre o valor atual desta aplicação e a data em que ele foi observado.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar atualização de posição">✕</button></div>
+        <dialog id="investment-position-panel" class="investment-drawer" aria-labelledby="atualizar-posicao" data-investment-panel>
+            <div class="investment-drawer-heading"><div><h2 id="atualizar-posicao">Atualizar valor</h2><p>Registre o valor atual desta aplicação e sua data de referência.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar atualização de valor">✕</button></div>
             {{template "investimento-valuation-form" .Form}}
         </dialog>
-        <dialog id="investment-edit-panel" class="investment-drawer" aria-labelledby="investment-edit-title" data-investment-panel>
-            <div class="investment-drawer-heading"><div><h2 id="investment-edit-title">Editar dados</h2><p>Altere nome, instituição, tipo e observações deste investimento.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar edição">✕</button></div>{{template "investimento-form" .Form}}
+        <dialog id="investment-edit-panel" class="investment-drawer" aria-labelledby="editar-investimento" data-investment-panel>
+            <div class="investment-drawer-heading"><div><h2 id="editar-investimento">Editar dados</h2><p>Altere nome, instituição, tipo e observações deste investimento.</p></div><button type="button" class="ui-btn ui-btn--secondary investment-close" data-investment-close aria-label="Fechar edição">✕</button></div>{{template "investimento-form" .Form}}
         </dialog>
         {{end}}
         {{if and (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}
@@ -217,7 +268,7 @@
             <form method="post" action="/investimentos/{{.Detail.Investment.ID}}/compras/estorno/previa" hx-post="/investimentos/{{.Detail.Investment.ID}}/compras/estorno/previa" hx-target="#investment-reversal-preview" hx-swap="innerHTML" hx-indicator="#htmx-indicator" data-investment-operation hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="space-y-4">
                 <input type="hidden" name="csrf_token" value="{{.Form.CSRFToken}}">
                 <input type="hidden" name="purchase_id" value="{{.ReversalPurchaseID}}">
-                <p class="investment-reversal-target" data-investment-reversal-target>Compra selecionada: <strong data-investment-reversal-label>—</strong></p>
+                <p class="investment-reversal-target" data-investment-reversal-target>Compra selecionada: <strong data-investment-reversal-label>—</strong> <span data-investment-reversal-amount data-sensitive></span></p>
                 <div><label class="ui-label" for="investment-reversal-reason">Motivo do estorno</label><textarea id="investment-reversal-reason" name="reason" rows="4" minlength="1" maxlength="500" class="ui-textarea" required aria-describedby="investment-reversal-reason-help"></textarea><p id="investment-reversal-reason-help" class="investment-help">Obrigatório, até 500 caracteres. O motivo fica registrado no recibo imutável.</p></div>
                 <p role="alert" tabindex="-1" class="investment-feedback" data-investment-operation-feedback hidden></p>
                 <button type="submit" class="ui-btn ui-btn--primary">Revisar estorno</button>

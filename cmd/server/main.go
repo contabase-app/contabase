@@ -47,6 +47,12 @@ const (
 	seedWorkspaceID               = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 	sessionCookieName             = httpcookies.Session
 	adminBackupImportMaxBodyBytes = 50 << 20
+	// The global HTTP read/write timeouts are intentionally short. Import
+	// uploads are authenticated, reauthenticated and rate-limited, so this
+	// route gets a bounded per-request extension large enough for a
+	// representative backup on a slow link.
+	adminBackupImportReadTimeout  = 15 * time.Minute
+	adminBackupImportWriteTimeout = 15 * time.Minute
 	bootstrapRestoreMaxBodyBytes  = 32 << 20
 	bootstrapSetupTokenEnv        = "CONTABASE_SETUP_TOKEN"
 	bootstrapSetupTokenMinLength  = 32
@@ -164,6 +170,9 @@ func main() {
 		h.SecureCookie = ctx.SecureCookie
 		h.CanConfigRead = models.HasPermission(&ctx.Member, string(permConfigRead))
 		h.CanConfigWrite = models.HasPermission(&ctx.Member, string(permConfigWrite))
+		h.CanInvestmentsRead = models.HasPermission(&ctx.Member, models.PermissionInvestmentsRead)
+		h.CanInvestmentsWrite = models.HasPermission(&ctx.Member, models.PermissionInvestmentsWrite)
+		h.CSRFToken = ctx.CSRFToken
 		return h
 	}
 	refreshDeps := func(newRuntimeDBs *database.RuntimeDBs) {
@@ -2247,6 +2256,8 @@ func main() {
 			return
 		}
 		slog.Info("admin_action", "action", "backup_import_attempt", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r))
+		setAdminBackupImportReadDeadline(w, time.Now())
+		setAdminBackupImportWriteDeadline(w, time.Now())
 		r.Body = http.MaxBytesReader(w, r.Body, adminBackupImportMaxBodyBytes)
 		if err := r.ParseMultipartForm(adminBackupImportMaxBodyBytes); err != nil {
 			var maxBytesErr *http.MaxBytesError
@@ -2322,6 +2333,7 @@ func main() {
 			slog.Warn("admin_action", "action", "backup_import_legacy_without_manifest", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r))
 		}
 
+		setAdminBackupImportWriteDeadline(w, time.Now())
 		var result adminRestoreResult
 		err = coordinator.ReplaceContext(r.Context(), func(current *serverRuntime) error {
 			_, authErr := revalidateAdminRestoreRequest(w, r, current.DBs.DB, csrfSigner)
@@ -4028,6 +4040,18 @@ func buildFuncMap() template.FuncMap {
 	return funcMap
 }
 
+func setAdminBackupImportReadDeadline(w http.ResponseWriter, now time.Time) {
+	if err := http.NewResponseController(w).SetReadDeadline(now.Add(adminBackupImportReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("admin_backup_import_deadline", "kind", "read", "error", err)
+	}
+}
+
+func setAdminBackupImportWriteDeadline(w http.ResponseWriter, now time.Time) {
+	if err := http.NewResponseController(w).SetWriteDeadline(now.Add(adminBackupImportWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("admin_backup_import_deadline", "kind", "write", "error", err)
+	}
+}
+
 func writeAdminBackupImportRateLimitExceeded(w http.ResponseWriter, _ *http.Request, h handlers.ConfiguracoesHandler, decision rateLimitDecision) {
 	retryAfter := retryAfterSeconds(decision.RetryAfter)
 	message := adminBackupImportRateLimitMessage(retryAfter)
@@ -4765,6 +4789,7 @@ func registerInvestimentosRoutes(mux *http.ServeMux, authService *auth.Service, 
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
 		h.CSRFToken = ctx.CSRFToken
+		h.CanWrite = models.HasPermission(&ctx.Member, models.PermissionInvestmentsWrite)
 		return h
 	}
 	registerInvestmentSettlementRoutes(mux, authService, signer, base)
@@ -4867,7 +4892,7 @@ func registerInvestimentosRoutes(mux *http.ServeMux, authService *auth.Service, 
 			}
 			return
 		}
-		if parts[0] == "" || (len(parts) != 1 && !(len(parts) == 2 && (parts[1] == "editar" || parts[1] == "valuations" || parts[1] == "resgatar" || parts[1] == "arquivar" || parts[1] == "compras" || parts[1] == "retiradas" || parts[1] == "cancelamento" || parts[1] == "cancelamento-registro"))) {
+		if parts[0] == "" || (len(parts) != 1 && !(len(parts) == 2 && (parts[1] == "editar" || parts[1] == "valuations" || parts[1] == "resgatar" || parts[1] == "arquivar" || parts[1] == "compras" || parts[1] == "retiradas" || parts[1] == "cancelamento" || parts[1] == "cancelamento-registro" || parts[1] == "cobertura" || parts[1] == "fonte"))) {
 			http.NotFound(w, r)
 			return
 		}
@@ -4897,6 +4922,10 @@ func registerInvestimentosRoutes(mux *http.ServeMux, authService *auth.Service, 
 			h.HandleConfirmInvestmentRecordCancellation(w, r, parts[0])
 		} else if parts[1] == "valuations" {
 			h.HandleValuation(w, r, parts[0])
+		} else if parts[1] == "cobertura" {
+			h.HandleInvestmentCoverage(w, r, parts[0])
+		} else if parts[1] == "fonte" {
+			h.HandleInvestmentValuationSource(w, r, parts[0])
 		} else if parts[1] == "retiradas" {
 			h.HandleRetiradaInvestimento(w, r, parts[0])
 		} else if parts[1] == "compras" {

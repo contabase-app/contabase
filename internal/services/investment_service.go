@@ -111,7 +111,11 @@ type InvestmentDetail struct {
 // history that the page displays. Valuations are returned by the service in
 // ascending civil-date order; the domain validates dates and selects current.
 func BuildInvestmentDetail(inv models.Investment, valuations []models.InvestmentValuation) (InvestmentDetail, error) {
-	current, err := investments.CurrentValueCents(inv, valuations)
+	cutoff, err := civildate.ParseCivilDateInput(valuationCutoffFor(inv))
+	if err != nil {
+		return InvestmentDetail{}, err
+	}
+	current, err := investments.CurrentValueCentsAt(inv, valuations, &cutoff)
 	if err != nil {
 		return InvestmentDetail{}, err
 	}
@@ -123,13 +127,19 @@ func BuildInvestmentDetail(inv models.Investment, valuations []models.Investment
 	if err != nil {
 		return InvestmentDetail{}, err
 	}
-	detail := InvestmentDetail{Investment: inv, CurrentCents: current, CurrentIsPrincipal: len(valuations) == 0,
+	detail := InvestmentDetail{Investment: inv, CurrentCents: current,
 		YieldCents: yield, ReturnBasisPoints: basisPoints, ReturnAvailable: available, Valuations: valuations}
+	hasCurrent := false
 	for _, valuation := range valuations {
+		if valuation.ValuationDate > cutoff.String() {
+			continue
+		}
+		hasCurrent = true
 		if valuation.ValuationDate > detail.PositionDate {
 			detail.PositionDate = valuation.ValuationDate
 		}
 	}
+	detail.CurrentIsPrincipal = !hasCurrent
 	return detail, nil
 }
 
@@ -515,6 +525,9 @@ func RedeemInvestment(ctx context.Context, db *sql.DB, input RedeemInvestmentInp
 	if civildate.CivilDateDaysBetween(applied, redeemed) < 0 {
 		return fmt.Errorf("%w: resgate anterior à aplicação", ErrInvestmentValidation)
 	}
+	if err := validatePositionNotFuture(redeemed, "resgate"); err != nil {
+		return err
+	}
 	var latestPurchase sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT MAX(purchase_date) FROM investment_purchases WHERE workspace_id = ? AND investment_id = ?`, input.WorkspaceID, input.InvestmentID).Scan(&latestPurchase); err != nil {
 		return err
@@ -524,7 +537,7 @@ func RedeemInvestment(ctx context.Context, db *sql.DB, input RedeemInvestmentInp
 	}
 	var latestValuationDate sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT MAX(valuation_date) FROM investment_valuations
-		WHERE workspace_id = ? AND investment_id = ?`, input.WorkspaceID, input.InvestmentID).Scan(&latestValuationDate)
+		WHERE workspace_id = ? AND investment_id = ? AND valuation_date <= ?`, input.WorkspaceID, input.InvestmentID, civilToday()).Scan(&latestValuationDate)
 	if err != nil {
 		return err
 	}
@@ -537,11 +550,15 @@ func RedeemInvestment(ctx context.Context, db *sql.DB, input RedeemInvestmentInp
 			return fmt.Errorf("%w: resgate anterior à última posição registrada", ErrInvestmentValidation)
 		}
 	}
-	// Migration 65 permits valuation writes only while the lot is ATIVA.
-	if _, err := upsertInvestmentValuationTx(ctx, tx, UpsertInvestmentValuationInput{
+	// Migration 65 permits valuation writes only while the lot is ATIVA. The
+	// final amount is the whole-lot observation at closing, so same-day
+	// operations are recorded as represented by that observation.
+	if final, err := upsertInvestmentValuationTx(ctx, tx, UpsertInvestmentValuationInput{
 		WorkspaceID: input.WorkspaceID, InvestmentID: input.InvestmentID, ActingUserID: input.ActingUserID,
 		ValuationDate: input.RedeemedDate, AmountCents: input.FinalAmountCents,
 	}); err != nil {
+		return err
+	} else if err := writeValuationClosureTx(ctx, tx, input.WorkspaceID, input.InvestmentID, final.ID, final.ValuationDate, final.AmountCents, input.ActingUserID, "", nil, true, ""); err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE investments
@@ -642,6 +659,16 @@ func (e *InvestmentValuationCommitError) Unwrap() error { return e.err }
 // changing principal, ledger or account balance. db must be the Immediate pool
 // so the writer reservation precedes every read used to decide this mutation.
 func UpsertInvestmentValuation(ctx context.Context, db *sql.DB, input UpsertInvestmentValuationInput) (models.InvestmentValuation, error) {
+	return upsertInvestmentValuationWithClosure(ctx, db, input, nil, "", "", false)
+}
+
+// UpsertInvestmentValuationWithClosure is the HTTP-facing writer: it records
+// the mandatory append-only closure in the same transaction as the position.
+func UpsertInvestmentValuationWithClosure(ctx context.Context, db *sql.DB, input UpsertInvestmentValuationInput, decisions []InvestmentOperationDecisionInput, requestID, expectedOperationsToken string) (models.InvestmentValuation, error) {
+	return upsertInvestmentValuationWithClosure(ctx, db, input, decisions, requestID, expectedOperationsToken, true)
+}
+
+func upsertInvestmentValuationWithClosure(ctx context.Context, db *sql.DB, input UpsertInvestmentValuationInput, decisions []InvestmentOperationDecisionInput, requestID, expectedOperationsToken string, requireToken bool) (models.InvestmentValuation, error) {
 	if input.WorkspaceID == "" || input.InvestmentID == "" || input.ActingUserID == "" {
 		return models.InvestmentValuation{}, fmt.Errorf("%w: contexto da posição incompleto", ErrInvestmentValidation)
 	}
@@ -683,8 +710,26 @@ func UpsertInvestmentValuation(ctx context.Context, db *sql.DB, input UpsertInve
 	if civildate.CivilDateDaysBetween(applied, valuation) < 0 {
 		return models.InvestmentValuation{}, fmt.Errorf("%w: posição anterior à aplicação", ErrInvestmentValidation)
 	}
+	if err := validatePositionNotFuture(valuation, "posição"); err != nil {
+		return models.InvestmentValuation{}, err
+	}
+	if requireToken && expectedOperationsToken == "" {
+		return models.InvestmentValuation{}, ErrInvestmentClosureChanged
+	}
+	if expectedOperationsToken != "" {
+		currentToken, err := operationsTokenTx(ctx, tx, input.WorkspaceID, input.InvestmentID, civilToday())
+		if err != nil {
+			return models.InvestmentValuation{}, err
+		}
+		if currentToken != expectedOperationsToken {
+			return models.InvestmentValuation{}, ErrInvestmentClosureChanged
+		}
+	}
 	final, err := upsertInvestmentValuationTx(ctx, tx, input)
 	if err != nil {
+		return models.InvestmentValuation{}, err
+	}
+	if err := writeValuationClosureTx(ctx, tx, input.WorkspaceID, input.InvestmentID, final.ID, final.ValuationDate, final.AmountCents, input.ActingUserID, requestID, decisions, false, ""); err != nil {
 		return models.InvestmentValuation{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -778,19 +823,24 @@ func GetCurrentInvestmentValue(ctx context.Context, db *sql.DB, workspaceID, inv
 	defer tx.Rollback()
 
 	var principal int64
-	err = tx.QueryRowContext(ctx, `SELECT principal_cents FROM investments
-		WHERE id = ? AND workspace_id = ?`, investmentID, workspaceID).Scan(&principal)
+	var status string
+	var redeemed sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT principal_cents,status,redeemed_date FROM investments
+		WHERE id = ? AND workspace_id = ?`, investmentID, workspaceID).Scan(&principal, &status, &redeemed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, ErrInvestmentNotFound
 	}
 	if err != nil {
 		return 0, false, err
 	}
-
+	inv := models.Investment{Status: status}
+	if redeemed.Valid {
+		inv.RedeemedDate = &redeemed.String
+	}
 	var current int64
 	err = tx.QueryRowContext(ctx, `SELECT amount_cents FROM investment_valuations
-		WHERE workspace_id = ? AND investment_id = ?
-		ORDER BY valuation_date DESC LIMIT 1`, workspaceID, investmentID).Scan(&current)
+		WHERE workspace_id = ? AND investment_id = ? AND valuation_date <= ?
+		ORDER BY valuation_date DESC LIMIT 1`, workspaceID, investmentID, valuationCutoffFor(inv)).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := tx.Commit(); err != nil {
 			return 0, false, err

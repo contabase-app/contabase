@@ -1,0 +1,43 @@
+{{define "investment-source-panel"}}
+{{if .AccountID}}
+<details class="investment-source-panel investment-account-settings ui-panel ui-panel__body" data-investment-source>
+    <summary>Avaliação da conta</summary>
+    <p class="investment-note">O Dashboard usa {{.SourceLabel}} para {{.AccountName}}. Esta configuração vale para toda a conta e pode afetar outras aplicações vinculadas.</p>
+    <dl class="investment-metrics">
+        <div><dt>Investimentos</dt><dd data-sensitive>{{if eq .Coverage "INTEGRAL"}}Investimentos conferidos{{else}}Revisão necessária{{end}}{{if .CoverageDate}}<p>Confirmação de {{.CoverageDate}}</p>{{end}}</dd></div>
+        <div><dt>Preferência</dt><dd>{{if eq .Preference "FINANCIAL"}}Saldo registrado na conta{{else}}Valor atualizado dos investimentos (padrão){{end}}<p>{{if .CoverageReason}}{{.CoverageReason}}{{else}}Sem pendências.{{end}}</p></dd></div>
+    </dl>
+    <form method="post" action="/investimentos/{{.InvestmentID}}/fonte" hx-post="/investimentos/{{.InvestmentID}}/fonte" hx-swap="none" data-investment-operation class="investment-inline-form space-y-3">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label class="ui-label" for="investment-source-select">Valor exibido no Dashboard</label>
+        <div class="investment-inline-actions">
+            <select id="investment-source-select" name="source" class="ui-select">
+                <option value="PATRIMONY" {{if ne .Preference "FINANCIAL"}}selected{{end}}>Valor atualizado dos investimentos (padrão)</option>
+                <option value="FINANCIAL" {{if eq .Preference "FINANCIAL"}}selected{{end}}>Saldo registrado na conta</option>
+            </select>
+            <button type="submit" class="ui-btn ui-btn--secondary ui-btn--sm">Salvar preferência</button>
+        </div>
+    </form>
+    {{if .CanConfirm}}
+    <form method="post" action="/investimentos/{{.InvestmentID}}/cobertura" hx-post="/investimentos/{{.InvestmentID}}/cobertura" hx-swap="none" data-investment-operation class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="request_id" value="{{.CoverageRequestID}}">
+        <input type="hidden" name="coverage_token" value="{{.CoverageToken}}">
+        <label class="investment-confirm-field" for="investment-coverage-confirm"><input type="checkbox" id="investment-coverage-confirm" name="confirm" value="1" required> Todos os recursos desta conta de investimento estão representados nas aplicações cadastradas.</label>
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--sm">Confirmar investimentos</button>
+    </form>
+    {{else if .CanRevoke}}
+    <form method="post" action="/investimentos/{{.InvestmentID}}/cobertura" hx-post="/investimentos/{{.InvestmentID}}/cobertura" hx-swap="none" data-investment-operation class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="request_id" value="{{.CoverageRequestID}}">
+        <input type="hidden" name="coverage_token" value="{{.CoverageToken}}">
+        <input type="hidden" name="statement" value="REVOKED">
+        <label class="investment-confirm-field" for="investment-coverage-revoke"><input type="checkbox" id="investment-coverage-revoke" name="confirm" value="1" required> Confirmo que quero desfazer a conferência dos investimentos desta conta.</label>
+        <button type="submit" class="ui-btn ui-btn--secondary ui-btn--sm">Desfazer conferência</button>
+    </form>
+    {{else}}
+    <p class="investment-note" role="status">A conferência está indisponível enquanto houver pendências: {{.CoverageReason}}</p>
+    {{end}}
+</details>
+{{end}}
+{{end}}

@@ -22,84 +22,33 @@ O ContaBase usa SemVer. A tag pública, o arquivo `VERSION`, o changelog e a not
 - `v1.0.0-beta.7` — sétima candidata da linha 1.0, publicada como prerelease com artifacts Linux amd64/arm64, checksums e imagem GHCR; a promoção do canal Beta depende do smoke real de instalação e atualização.
 - `v1.0.0-beta.8` — oitava candidata da linha 1.0, materializada como prerelease com artifacts, GHCR versionada e schema 83. Os tarballs publicados não incluíram `contabase/lib/contabase-update-wrapper.sh`, e a instalação nova pelo instalador standalone ficou bloqueada com falha fechada. A tag, a Release, os artifacts e o histórico permanecem imutáveis.
 - `v1.0.0-beta.9` — nona candidata da linha 1.0, publicada como prerelease com artifacts Linux amd64/arm64, checksums, GHCR e canal Beta. Corrigiu a distribuição standalone da Beta 8 e endureceu o instalador Release. A tag e os artifacts permanecem imutáveis.
+- `v1.0.0-beta.10` — décima candidata da linha 1.0, publicada como prerelease com artifacts Linux amd64/arm64, checksums, GHCR e canal Beta. Corrigiu as permissões do bundle Release e adicionou o preflight de acesso pelo usuário do serviço. Schema 83, sem migration nova. A tag e os artifacts permanecem imutáveis.
 
-## ContaBase v1.0.0-beta.10 (candidata em preparação)
+## ContaBase v1.0.0-beta.11
 
-- **Novidades da Beta 10:** correção das permissões do bundle Release, com normalização da árvore em staging, rejeição de symlinks e preflight de acesso pelo usuário systemd não-root antes de parar o serviço ou substituir o runtime. O bundle anterior é preservado em falha, o staging é removido e o estado só é publicado após healthcheck. Schema permanece 83, sem migration nova. A instalação exige verificar a disponibilidade da tag, GitHub Release, artefatos, GHCR e canal, além da homologação do método; esta seção não comprova publicação.
-- **Beta 9 publicada:** a versão anterior corrigiu os tarballs da Beta 8 com o wrapper autenticado de update e permanece imutável.
+- **Novidades da Beta 11:** integração patrimonial das contas de investimento ao Dashboard e ao módulo de Investimentos, com preferência e cobertura por conta, posições ajustadas por aportes e operações, tratamento de resgates e estornos, indicadores consolidados, distribuição por conta e tipo, filtros, agrupamentos e ações rápidas. A migration 84 adiciona as tabelas append-only de cobertura e fechamento e preserva integralmente os tipos predefinidos, personalizados e legados. Schema 84.
+- **Beta 10 publicada:** a versão anterior corrigiu as permissões do bundle Release e permanece imutável.
 
 ## Processo de publicação
 
-As releases públicas são preparadas e revisadas pelos mantenedores antes de
-serem disponibilizadas. Cada snapshot passa por validações de versão,
-documentação, artifacts, checksums e instalação em ambiente descartável.
+As versões públicas são preparadas e validadas antes de serem disponibilizadas.
+Cada snapshot passa por verificações de versão, documentação, artifacts,
+checksums e instalação em ambiente descartável.
 
 Uma versão é considerada materializada assim que qualquer superfície oficial
 de distribuição existir: Release publicada ou com assets, artifacts finais,
 imagem GHCR, canal ou promoção para instalação. A partir daí, sua tag e seu
 identificador são imutáveis. Toda tag pública `v*` é imutável desde a criação:
 não há remoção, movimentação, force-push nem reutilização de identificador para
-publicar código diferente, inclusive em tentativa que falhou no CI.
+publicar código diferente.
 
-### Preparação pública
+Antes da disponibilização, a versão passa por testes automatizados, validação
+da documentação, geração dos artifacts Linux amd64 e arm64 e conferência dos
+checksums. A criação dos artifacts não publica automaticamente uma GitHub
+Release; a disponibilização é uma etapa separada.
 
-Os gates `check`, `export`, `diff` e `sync` preparam o snapshot público.
-Eles não dependem do canal de instalação — a preparação pode ocorrer enquanto
-o canal Beta ainda aponta para a versão anterior.
-
-A validação do canal é feita separadamente com a ferramenta interna de
-publicação, que verifica se o manifest do canal está coerente com a versão alvo.
-Ela é usada como gate pós-release, não durante a preparação do snapshot.
-
-### Ordem final de publicação
-
-1. preparar e revisar o snapshot público (`check`, `export`, `diff`, `sync`);
-2. enviar a branch pública com autorização explícita;
-3. aguardar o `Release Preflight` automático para o SHA exato da branch;
-4. criar a tag somente se o preflight estiver verde e a branch remota ainda apontar para o mesmo SHA;
-5. enviar somente a nova tag (`git push origin <tag>`);
-6. o workflow da tag reconfirma o preflight e cria ou reutiliza um **draft prerelease** — nunca publica;
-7. validar draft, assets e checksums (SHA-256);
-8. validar a imagem GHCR com tag fixa;
-9. executar smokes de instalação e atualização;
-10. publicar o draft manualmente com autorização específica;
-11. validar o canal com `validate-channel`;
-12. avançar o canal Beta por commit forward e autorização própria.
-
-Enquanto isso, o canal Beta permanece na última versão publicada e o canal
-stable permanece `null`. Nenhuma etapa anterior antecipa o canal.
-
-### Release Preflight
-
-Todo push candidato para `beta` executa os mesmos gates críticos usados pelo
-release: versão, dependências, CSS, `TZ=UTC go test ./... -count=1`, vet, build,
-backup/restore GNU, BSD e BusyBox, packages amd64/arm64, checksums e conteúdo dos
-archives. O preflight não cria tag, Release, GHCR ou canal.
-
-### Disparo do workflow de publicação
-
-Somente push de tag Beta válida (`v*`). O workflow não aceita
-`workflow_dispatch`. Reruns para a mesma tag ocorrem pelo mecanismo nativo do
-GitHub Actions. Tags materializadas são imutáveis — nunca retaggear ou usar
-force push. Nenhuma tag é criada apenas para testar o workflow.
-
-Antes de anexar assets, o workflow classifica o estado da release:
-
-- `missing`: cria draft prerelease;
-- `draft-compatible`: reutiliza draft existente;
-- `published`: bloqueia (skip upload);
-- `incompatible`: bloqueia com erro.
-
-A release permanece como **draft** e **prerelease** durante todo o pipeline.
-A publicação final exige autorização humana separada.
-
-### Stable pública
-
-Uma Stable é promovida somente depois da validação controlada de uma Beta.
-Assim como na Beta, a publicação exige artifacts e checksums válidos, smoke de
-instalação e atualização do canal apenas após a existência da release pública.
-
-Cada etapa exige validação. A criação dos artifacts não publica automaticamente uma GitHub Release.
+Uma Stable é promovida depois da validação controlada de uma Beta, com
+artifacts e checksums válidos e testes de instalação e atualização.
 
 ## Artifacts
 
@@ -109,11 +58,9 @@ A release contém:
 - `contabase-linux-arm64.tar.gz`;
 - `checksums.txt`.
 
-O workflow compila CSS, executa testes e `go vet`, gera os binários Linux, valida a estrutura dos bundles e confere SHA-256.
+Os artifacts são gerados a partir do snapshot público validado, com CSS e testes executados antes do empacotamento, e acompanhados de checksums SHA-256.
 
 A partir da Beta 8, o canal de instalação também publica o manifesto autenticado do updater em `updaters/vX.Y.Z-beta.N/updater.sha256`, com commit, versão, SHA-256 do bundle e métodos suportados. Ele não é um asset da GitHub Release e só pode apontar para uma tag/release existente.
-
-Assets são comparados por checksum antes do upload. Assets idênticos são preservados; apenas assets ausentes são enviados. Assets divergentes, inesperados ou incompletos bloqueiam o pipeline. Nenhum asset é apagado ou sobrescrito automaticamente.
 
 ## Instalação por método
 
@@ -143,7 +90,8 @@ Após tentativa de startup da candidata, falhas não autorizam executar automati
 - [Release Notes](../RELEASE_NOTES.md)
 - [GitHub Releases](https://github.com/contabase-app/contabase/releases)
 - [GHCR](https://github.com/contabase-app/contabase/pkgs/container/contabase)
-- [Nota da v1.0.0-beta.10](releases/v1.0.0-beta.10.md)
+- [Nota da v1.0.0-beta.11](releases/v1.0.0-beta.11.md)
+- [Nota da v1.0.0-beta.10 — publicada](releases/v1.0.0-beta.10.md)
 - [Nota da v1.0.0-beta.9 — publicada](releases/v1.0.0-beta.9.md)
 - [Nota da v1.0.0-beta.8](releases/v1.0.0-beta.8.md)
 - [Nota da v1.0.0-beta.7 — publicada](releases/v1.0.0-beta.7.md)

@@ -68,7 +68,16 @@ type MetasData struct {
 	TotalLimits         MoneyDisplay
 	LimitesCount        int
 	Limites             []LimiteCard
-	IsBusiness          bool
+	// Resumo de três indicadores (gastos, disponível e limite total): só é
+	// confiável quando as coberturas dos limites não se sobrepõem — isto é,
+	// nenhuma categoria limitada é pai direto de outra limitada. Nesse caso
+	// os totais agregam cada gasto e cada teto uma única vez. Com
+	// sobreposição, o template decai para o resumo de indicador único e
+	// estes campos não são usados.
+	TotalLimitAmount   MoneyDisplay
+	TotalRemaining     MoneyDisplay
+	SummaryTrusted     bool
+	IsBusiness         bool
 	ActiveWorkspaceName string
 }
 
@@ -93,8 +102,13 @@ type LimiteCard struct {
 	MaxAmount     MoneyDisplay
 	Spent         MoneyDisplay
 	Remaining     MoneyDisplay
-	Percent       int
-	PercentColor  string
+	// Percent é o percentual de exibição (arredondado; ver
+	// percentUsedRounded). PercentExact é a base truncada usada por
+	// Tone/status — separadas para o arredondamento de exibição nunca
+	// alterar a classificação nos valores limítrofes.
+	Percent      int
+	PercentExact int
+	PercentColor string
 }
 
 // IconOrDefault aplica a herança do Limite: escolha própria -> ícone da
@@ -108,8 +122,10 @@ func (c LimiteCard) IconLabel() string { return icons.Label(c.IconOrDefault()) }
 func (c LimiteCard) HasOwnIcon() bool { return icons.CanonicalKey(c.IconKey) != "" }
 
 // Tone devolve a faixa semântica de consumo do limite (mesma regra do
-// dashboard e dos relatórios); a barra do card exibe o disponível.
-func (c LimiteCard) Tone() string { return limitToneForPercent(c.Percent) }
+// dashboard e dos relatórios), sempre sobre a base exata truncada — a
+// mesma base histórica de classificação, imune ao arredondamento de
+// exibição do Percent.
+func (c LimiteCard) Tone() string { return limitToneForPercent(c.PercentExact) }
 
 func (h *MetasHandler) HandleListarMetas(w http.ResponseWriter, r *http.Request) {
 	if !h.requireMetasPermission(w, metasPermDashboardRead) {
@@ -407,7 +423,7 @@ func (h *MetasHandler) HandleHistoricoLimite(w http.ResponseWriter, r *http.Requ
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Unix()
 	monthEnd := time.Date(now.Year(), now.Month()+1, 0, 23, 59, 59, 0, time.UTC).Unix()
 
-	const historyFilter = `
+	historyFilter := `
 		WHERE t.workspace_id = ?
 			AND t.category_id IN (
 				SELECT id
@@ -416,7 +432,8 @@ func (h *MetasHandler) HandleHistoricoLimite(w http.ResponseWriter, r *http.Requ
 				  AND (id = ? OR parent_id = ?)
 			)
 			AND t.type = 'EXPENSE'
-			AND t.date >= ? AND t.date <= ?`
+			AND t.date >= ? AND t.date <= ?
+			AND ` + excludeInvoicePaymentCompetenceClause("t")
 	args := []any{h.WorkspaceID, h.WorkspaceID, catID, catID, monthStart, monthEnd}
 	// Read the full aggregate and the limited list from the same snapshot.
 	readTx, err := h.DB.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
@@ -492,7 +509,8 @@ func (h *MetasHandler) HandleHistoricoLimite(w http.ResponseWriter, r *http.Requ
 	}
 	percent := 0
 	if maxAmount > 0 {
-		percent = int(float64(totalSpent) / float64(maxAmount) * 100)
+		// Mesma base de exibição do card (arredondada), sem tocar a apuração.
+		percent = percentUsedRounded(totalSpent, maxAmount)
 	}
 
 	data := struct {
@@ -608,6 +626,7 @@ func (h *MetasHandler) buildMetasData(reqID string) (MetasData, error) {
 			AND t.category_id IN (SELECT id FROM categories WHERE workspace_id = cl.workspace_id AND (id = cl.category_id OR parent_id = cl.category_id))
 			AND t.type = 'EXPENSE'
 			AND date(t.date, 'unixepoch') >= ? AND date(t.date, 'unixepoch') <= ?
+			AND `+excludeInvoicePaymentCompetenceClause("t")+`
 		WHERE cl.workspace_id = ?
 		GROUP BY cl.id
 		ORDER BY c.name
@@ -617,7 +636,7 @@ func (h *MetasHandler) buildMetasData(reqID string) (MetasData, error) {
 	}
 	defer limitRows.Close()
 
-	var totalLimits int64
+	var totalLimitAmount, totalRemaining int64
 	for limitRows.Next() {
 		var card LimiteCard
 		var maxAmount, spent int64
@@ -629,20 +648,80 @@ func (h *MetasHandler) buildMetasData(reqID string) (MetasData, error) {
 			remaining = 0
 		}
 		if maxAmount > 0 {
-			card.Percent = int(float64(spent) / float64(maxAmount) * 100)
+			// Exibição arredondada (26% para 25,69%); Tone/status continua
+			// sobre a base exata truncada, imune ao arredondamento.
+			card.Percent = percentUsedRounded(spent, maxAmount)
+			card.PercentExact = percentUsedTruncated(spent, maxAmount)
 		}
 		card.PercentColor = "amber"
-		if card.Percent >= 90 {
+		if card.PercentExact >= 90 {
 			card.PercentColor = "rose"
 		}
 		card.MaxAmount = MoneyMinor(maxAmount)
 		card.Spent = MoneyMinor(spent)
 		card.Remaining = MoneyMinor(remaining)
-		totalLimits += spent
+		// Totais do resumo agregado: o disponível soma o restante já
+		// travado em zero por card, espelhando o que o usuário vê nos cards.
+		totalLimitAmount += maxAmount
+		totalRemaining += remaining
 		data.Limites = append(data.Limites, card)
 	}
 	data.LimitesCount = len(data.Limites)
+
+	// Gasto consolidado pela união das coberturas dos limites ativos
+	// (categoria limitada + filhas diretas). O EXISTS garante que cada
+	// lançamento elegível contribua exatamente uma vez, mesmo quando as
+	// coberturas se sobrepõem (limite em categoria pai e em filha direta):
+	// somar as linhas dos cards duplicaria os lançamentos da interseção.
+	// Não usa SUM(DISTINCT): despesas distintas com o mesmo valor contam
+	// separadamente. Pagamentos/estornos de fatura seguem excluídos pela
+	// mesma regra de competência do Dashboard, e o período/eligibilidade
+	// são os vigentes dos cards.
+	var totalLimits int64
+	if err := h.DB.QueryRow(`
+		SELECT COALESCE(SUM(`+transactionNetAmountTSQL+`), 0)
+		FROM transactions t
+		WHERE t.workspace_id = ?
+			AND t.type = 'EXPENSE'
+			AND date(t.date, 'unixepoch') >= ? AND date(t.date, 'unixepoch') <= ?
+			AND `+excludeInvoicePaymentCompetenceClause("t")+`
+			AND EXISTS (
+				SELECT 1
+				FROM cost_limits cl
+				JOIN categories tc ON tc.id = t.category_id AND tc.workspace_id = t.workspace_id
+				WHERE cl.workspace_id = t.workspace_id
+					AND (tc.id = cl.category_id OR tc.parent_id = cl.category_id)
+			)
+	`, h.WorkspaceID, monthStart, monthEnd).Scan(&totalLimits); err != nil {
+		return data, fmt.Errorf("query consolidated limits spend: %w", err)
+	}
 	data.TotalLimits = MoneyMinor(totalLimits)
+	data.TotalLimitAmount = MoneyMinor(totalLimitAmount)
+	data.TotalRemaining = MoneyMinor(totalRemaining)
+
+	// Guard de sobreposição: a cobertura de um limite é a categoria dela mais
+	// suas subcategorias diretas (mesma regra do card). Se uma categoria
+	// limitada for pai direto de outra limitada, os gastos e os tetos dessas
+	// coberturas se cruzam e o resumo agregado duplicaria valores. O mesmo
+	// SELECT de filhos usado no card garante que o guard segue exatamente a
+	// regra de apuração existente; sem sobreposição, os três indicadores do
+	// resumo agregam cada valor uma única vez.
+	var overlapping int
+	if err := h.DB.QueryRow(`
+		SELECT COUNT(*)
+		FROM cost_limits parent_limit
+		JOIN cost_limits child_limit
+		  ON child_limit.workspace_id = parent_limit.workspace_id
+		 AND child_limit.id <> parent_limit.id
+		JOIN categories child_cat
+		  ON child_cat.id = child_limit.category_id
+		 AND child_cat.workspace_id = child_limit.workspace_id
+		 AND child_cat.parent_id = parent_limit.category_id
+		WHERE parent_limit.workspace_id = ?
+	`, h.WorkspaceID).Scan(&overlapping); err != nil {
+		return data, fmt.Errorf("query overlapping limits: %w", err)
+	}
+	data.SummaryTrusted = overlapping == 0
 	perfStep(reqID, "Metas", "loadLimits", time.Since(tS))
 	return data, nil
 }

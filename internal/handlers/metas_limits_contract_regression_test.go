@@ -53,6 +53,7 @@ func testLimitCardForContract(id string, consumedPercent int) LimiteCard {
 		Spent:        MoneyDisplay{Reais: "0", Cents: ",00"},
 		Remaining:    MoneyDisplay{Reais: "1.800", Cents: ",00"},
 		Percent:      consumedPercent,
+		PercentExact: consumedPercent,
 	}
 }
 
@@ -72,21 +73,152 @@ func TestMetasLimitsOverviewContract(t *testing.T) {
 		})
 		for _, want := range []string{
 			`<section class="ui-panel metas-overview" aria-labelledby="metas-limites-overview-title">`,
-			`<span class="ui-section-icon" aria-hidden="true"><i data-lucide="gauge"></i></span>`,
-			`<h2 id="metas-limites-overview-title">Limites</h2>`,
-			`<span class="ui-pill">` + tc.label + `</span>`,
-			`<div class="ui-kpi-grid metas-overview__grid metas-overview__grid--1">`,
-			`<span class="ui-kpi__label">Gastos este mês</span>`,
-			`<strong class="ui-kpi__value" data-sensitive>R$ 1.234,56</strong>`,
+			`<p class="metas-overview__label" id="metas-limites-overview-title">Gastos nas metas</p>`,
+			`<strong class="metas-overview__value" data-sensitive>R$ 1.234,56</strong>`,
+			`<span class="metas-overview__count">` + tc.label + `</span>`,
 			`Nenhum limite definido`,
 			`Use o botão + para criar seu primeiro limite.`,
 			`class="ui-empty" role="status"`,
 		} {
 			assertContains(t, body, want)
 		}
+		// Sem confiança na agregação, os três indicadores não podem aparecer:
+		// a sobreposição de coberturas duplicaria gastos e tetos agregados.
+		// O rótulo de gastos é o mesmo dos dois ramos; a estrutura distingue.
+		for _, forbidden := range []string{"Disponível nas metas", "Limite total", `metas-overview__metrics`, "ui-section-icon", "ui-kpi", "ui-pill", "ui-section-heading"} {
+			if strings.Contains(body, forbidden) {
+				t.Fatalf("limits overview retained %q", forbidden)
+			}
+		}
 		if strings.Contains(body, "Reservas") || strings.Contains(body, "Reservado") || strings.Contains(body, "Disponível estimado") {
 			t.Fatal("limits overview must not render reserve indicators")
 		}
+	}
+
+	// Resumo confiável: três indicadores com rótulos, valores próprios e a
+	// contagem como legenda da métrica principal. Exige limites reais —
+	// sem nenhum limite cadastrado o painel decai para o resumo simples
+	// aprovado, sem três zeros convidando a leitura.
+	trusted := renderMetasTemplateForTest(t, tpl, "metas-limites-panel", MetasData{
+		LimitesCount:     3,
+		TotalLimits:      MoneyDisplay{Reais: "1.234", Cents: ",56"},
+		TotalRemaining:   MoneyDisplay{Reais: "6.765", Cents: ",44"},
+		TotalLimitAmount: MoneyDisplay{Reais: "8.000", Cents: ",00"},
+		SummaryTrusted:   true,
+		Limites: []LimiteCard{
+			testLimitCardForContract("lim-1", 10),
+			testLimitCardForContract("lim-2", 20),
+			testLimitCardForContract("lim-3", 30),
+		},
+	})
+	for _, want := range []string{
+		`<dl class="metas-overview__metrics">`,
+		`<dt class="metas-overview__label" id="metas-limites-overview-title">Gastos nas metas</dt>`,
+		`<dd class="metas-overview__value" data-sensitive>R$ 1.234,56</dd>`,
+		`<dt class="metas-overview__label">Disponível nas metas</dt>`,
+		`<dd class="metas-overview__value metas-overview__value--secondary" data-sensitive>R$ 6.765,44</dd>`,
+		`<dt class="metas-overview__label">Limite total</dt>`,
+		`<dd class="metas-overview__value metas-overview__value--secondary" data-sensitive>R$ 8.000,00</dd>`,
+		`<dd class="metas-overview__caption">3 limites ativos</dd>`,
+	} {
+		assertContains(t, trusted, want)
+	}
+	if strings.Contains(trusted, `metas-overview__body`) {
+		t.Fatal("trusted summary must not render the single-indicator fallback")
+	}
+
+	// Estado sem limites: a agregação é trivialmente confiável, mas três
+	// "R$ 0,00" não dizem nada — o painel mantém o resumo simples.
+	emptyTrusted := renderMetasTemplateForTest(t, tpl, "metas-limites-panel", MetasData{
+		TotalLimits:    MoneyDisplay{Reais: "0", Cents: ",00"},
+		SummaryTrusted: true,
+	})
+	if strings.Contains(emptyTrusted, "Limite total") || strings.Contains(emptyTrusted, `metas-overview__metrics`) {
+		t.Fatal("empty workspace must keep the simple summary, not three zeroed indicators")
+	}
+	assertContains(t, emptyTrusted, `<p class="metas-overview__label" id="metas-limites-overview-title">Gastos nas metas</p>`)
+
+	withLimits := renderMetasTemplateForTest(t, tpl, "metas-limites-panel", MetasData{
+		LimitesCount: 2,
+		TotalLimits:  MoneyDisplay{Reais: "1.234", Cents: ",56"},
+		Limites: []LimiteCard{
+			testLimitCardForContract("lim-1", 10),
+			testLimitCardForContract("lim-2", 20),
+		},
+	})
+	assertContains(t, withLimits, `<h2 id="metas-limites-section-title" class="metas-section-title">Meus limites</h2>`)
+	assertContains(t, withLimits, `<div class="metas-grid w-full">`)
+}
+
+// TestMetasSummaryTrustGuardAndTotals valida a base do resumo de três
+// indicadores: os totais agregam por cobertura sem duplicar categoria e
+// subcategoria, e qualquer sobreposição (limite em categoria pai + limite em
+// filha direta) derruba o resumo para o indicador único atual.
+func TestMetasSummaryTrustGuardAndTotals(t *testing.T) {
+	db := openTestDB(t)
+	defer db.Close()
+	base := seedF1Base(t, db, "ws-metas-trust")
+	execTestSQL(t, db, `
+		INSERT INTO cost_limits (id, workspace_id, category_id, max_amount_monthly, alert_threshold)
+		VALUES ('lim-parent', ?, ?, 100000, 80)
+	`, base.ws, base.category)
+
+	h := MetasHandler{ActorRole: testMetasAdminRole, DB: db, Templates: testMetasPageTemplates(t), WorkspaceID: base.ws, UserID: base.user}
+	data, err := h.buildMetasData("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !data.SummaryTrusted {
+		t.Fatal("single limit must trust the aggregate summary")
+	}
+	if data.TotalLimitAmount.Reais != "1.000" || data.TotalRemaining.Reais != "1.000" {
+		t.Fatalf("trusted totals = %q/%q, want R$ 1.000,00 de limite e disponível", data.TotalLimitAmount.Reais, data.TotalRemaining.Reais)
+	}
+
+	// Gasto na categoria pai alimenta o resumo sem duplicidade.
+	execTestSQL(t, db, `
+		INSERT INTO transactions (id, workspace_id, user_id, account_id, category_id, type, amount, date, description, status, payment_status, created_at, updated_at)
+		VALUES ('tx-parent', ?, ?, ?, ?, 'EXPENSE', 40000, strftime('%s','now'), 'Gasto pai', 'paid', 'PAID', unixepoch(), unixepoch())
+	`, base.ws, base.user, base.checking, base.category)
+	data, err = h.buildMetasData("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !data.SummaryTrusted {
+		t.Fatal("spending alone must not break trust")
+	}
+	if data.TotalLimits.Reais != "400" || data.TotalRemaining.Reais != "600" {
+		t.Fatalf("totals after spending = %q/%q, want R$ 400,00 gastos e R$ 600,00 disponível", data.TotalLimits.Reais, data.TotalRemaining.Reais)
+	}
+
+	// Limite em filha direta da mesma árvore sobrepõe coberturas: o gasto
+	// da filha entraria no pai e nela, então o agregado perde confiança.
+	addF1Category(t, db, base.category+"-child", base.ws, base.category)
+	execTestSQL(t, db, `
+		INSERT INTO cost_limits (id, workspace_id, category_id, max_amount_monthly, alert_threshold)
+		VALUES ('lim-child', ?, ?, 30000, 80)
+	`, base.ws, base.category+"-child")
+	data, err = h.buildMetasData("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.SummaryTrusted {
+		t.Fatal("parent/child limits overlap: summary must fall back to the single indicator")
+	}
+	if len(data.Limites) != 2 {
+		t.Fatalf("overlap must not hide individual cards, got %d", len(data.Limites))
+	}
+
+	execTestSQL(t, db, `DELETE FROM cost_limits WHERE id = 'lim-child'`)
+	data, err = h.buildMetasData("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !data.SummaryTrusted {
+		t.Fatal("removing the child limit must restore trust")
+	}
+	if data.TotalLimitAmount.Reais != "1.000" {
+		t.Fatalf("restored total limit = %q, want R$ 1.000,00", data.TotalLimitAmount.Reais)
 	}
 }
 
@@ -99,26 +231,25 @@ func TestMetasLimitCardContract(t *testing.T) {
 		`hx-target="#bottom-sheet-container"`,
 		`aria-label="Abrir histórico do limite Alimentação"`,
 		`<p class="metas-card-title">Alimentação</p>`,
-		`<p class="metas-card-subtitle">Limite mensal</p>`,
 		`aria-label="Ações do limite" aria-expanded="false" aria-controls="metas-limite-menu-lim-1"`,
 		`<div id="metas-limite-menu-lim-1" data-ck-panel class="metas-menu-panel hidden">`,
-		`<p class="metas-box-label">Disponível</p>`,
+		`<p class="metas-box-label">Disponível neste mês</p>`,
 		`<p class="metas-box-value metas-box-value-ok" data-sensitive>R$ 1.800,00</p>`,
-		`<div class="metas-card__progress metas-progress-wrap metas-progress-tone-ok" data-metas-p="100">`,
-		`<progress class="metas-progress" value="100" max="100" aria-label="Alimentação: 100% do limite disponível">100%</progress>`,
-		`<span class="metas-progress-chip" aria-hidden="true">100% disponível</span>`,
+		`<span class="metas-progress-label">Limite utilizado</span>`,
+		`<span class="metas-progress-pct">0%</span>`,
+		`<progress class="metas-progress" value="0" max="100" aria-label="Alimentação: 0% do limite utilizado">0%</progress>`,
 		`<span class="metas-card__fact-label">Utilizado</span>`,
 		`<span class="metas-card__fact-value" data-sensitive>R$ 0,00</span>`,
-		`<span class="metas-card__fact-label">Limite</span>`,
+		`<span class="metas-card__fact-label">Limite mensal</span>`,
 		`<span class="metas-card__fact-value" data-sensitive>R$ 1.800,00</span>`,
 		`hx-get="/metas/novo?aba=limite&id=lim-1"`,
 		`<a href="/lancamentos?categoria=cat-food" data-ck-close class="cb-meta-menu-item">`,
 	} {
 		assertContains(t, body, expected)
 	}
-	for _, forbidden := range []string{"Reservas", "Nova reserva", "cb-card-dense"} {
+	for _, forbidden := range []string{"Reservas", "Nova reserva", "cb-card-dense", "metas-card-subtitle", "metas-progress-chip"} {
 		if strings.Contains(body, forbidden) {
-			t.Fatalf("limit card retained reserve surface %q", forbidden)
+			t.Fatalf("limit card retained removed surface %q", forbidden)
 		}
 	}
 	if got := strings.Count(body, "data-sensitive"); got != 3 {
@@ -129,30 +260,31 @@ func TestMetasLimitCardContract(t *testing.T) {
 	}
 }
 
-func TestMetasLimitCardAvailableSemantics(t *testing.T) {
+func TestMetasLimitCardUsedSemantics(t *testing.T) {
 	for _, tc := range []struct {
-		consumed  int
-		available string
-		chip      string
-		tone      string
-		progress  string
-		aria      string
+		consumed int
+		wrap     string
+		pct      string
+		tone     string
+		progress string
+		aria     string
 	}{
-		{consumed: 0, available: "100", chip: "100% disponível", tone: "ok", progress: "100", aria: "100% do limite disponível"},
-		{consumed: 10, available: "90", chip: "90% disponível", tone: "ok", progress: "90", aria: "90% do limite disponível"},
-		{consumed: 30, available: "70", chip: "70% disponível", tone: "ok", progress: "70", aria: "70% do limite disponível"},
-		{consumed: 75, available: "25", chip: "25% disponível", tone: "attention", progress: "25", aria: "25% do limite disponível"},
-		{consumed: 100, available: "0", chip: "Excedido", tone: "exceeded", progress: "0", aria: "limite excedido"},
-		{consumed: 120, available: "0", chip: "Excedido", tone: "exceeded", progress: "0", aria: "limite excedido"},
+		{consumed: 0, wrap: "0", pct: "0%", tone: "ok", progress: "0", aria: "0% do limite utilizado"},
+		{consumed: 10, wrap: "10", pct: "10%", tone: "ok", progress: "10", aria: "10% do limite utilizado"},
+		{consumed: 30, wrap: "30", pct: "30%", tone: "ok", progress: "30", aria: "30% do limite utilizado"},
+		{consumed: 75, wrap: "75", pct: "75%", tone: "attention", progress: "75", aria: "75% do limite utilizado"},
+		{consumed: 100, wrap: "100", pct: "100%", tone: "exceeded", progress: "100", aria: "100% do limite utilizado"},
+		// Acima de 100%: a barra é limitada visualmente; o percentual real segue visível.
+		{consumed: 120, wrap: "100", pct: "120%", tone: "exceeded", progress: "100", aria: "120% do limite utilizado"},
 	} {
 		t.Run(fmt.Sprintf("%d-consumed", tc.consumed), func(t *testing.T) {
 			body := renderMetasTemplateForTest(t, testMetasPageTemplates(t), "metas-limit-card", testLimitCardForContract("lim-state", tc.consumed))
-			assertContains(t, body, fmt.Sprintf(`data-metas-p="%s"`, tc.available))
+			assertContains(t, body, fmt.Sprintf(`data-metas-p="%s"`, tc.wrap))
 			assertContains(t, body, "metas-progress-tone-"+tc.tone)
+			assertContains(t, body, fmt.Sprintf(`<span class="metas-progress-pct">%s</span>`, tc.pct))
 			assertContains(t, body, fmt.Sprintf(`<progress class="metas-progress" value="%s" max="100" aria-label="Alimentação: %s">`, tc.progress, tc.aria))
-			assertContains(t, body, fmt.Sprintf(`<span class="metas-progress-chip" aria-hidden="true">%s</span>`, tc.chip))
-			if strings.Contains(body, "% utilizado") {
-				t.Fatal("limit progress must describe available budget, not consumption")
+			if strings.Contains(body, "% disponível") {
+				t.Fatal("limit progress must describe consumption, not remaining budget")
 			}
 		})
 	}
@@ -178,7 +310,7 @@ func TestMetasLimitCardsSupportVariableCountsAndMaskValues(t *testing.T) {
 			if got := strings.Count(body, `aria-controls="metas-limite-menu-`); got != count {
 				t.Fatalf("rendered %d aria-controls, want %d", got, count)
 			}
-			assertContains(t, body, `class="grid grid-cols-1 md:grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3 w-full"`)
+			assertContains(t, body, `class="metas-grid w-full"`)
 			for _, value := range []string{"R$ 1.234,56", "R$ 1.800,00"} {
 				if strings.Contains(body, `aria-label="`+value) || strings.Contains(body, `title="`+value) {
 					t.Fatalf("card exposed %q in an attribute", value)
@@ -358,9 +490,8 @@ func TestMetasHeaderPrivacyAndHTMXContract(t *testing.T) {
 	for _, expected := range []string{
 		`data-ui="premium"`,
 		`data-page-section="goals"`,
-		`class="ui-eyebrow">Planejamento`,
 		`class="ui-page-title">Metas`,
-		`class="ui-page-description">Defina limites de gastos por categoria.`,
+		`class="ui-page-description">Controle seus gastos por categoria.`,
 		`data-privacy-toggle`,
 		`aria-pressed="false"`,
 		`aria-label="Ocultar valores financeiros"`,
@@ -371,6 +502,9 @@ func TestMetasHeaderPrivacyAndHTMXContract(t *testing.T) {
 		`id="metas-limites-overview-title"`,
 	} {
 		assertContains(t, full, expected)
+	}
+	if strings.Contains(full, "ui-eyebrow") {
+		t.Fatal("metas page must not render the Planning eyebrow")
 	}
 	for _, forbidden := range []string{"Metas e Reservas", `role="tablist"`, "Nova reserva", `aba=reservas`} {
 		if strings.Contains(full, forbidden) {

@@ -43,7 +43,7 @@ O servidor precisa ter ferramentas básicas como `curl`, `tar`, `sha256sum` e `f
 
 ## Instalação pelo helper da tag publicada
 
-O Release Bootstrap permanece bloqueado pela validação independente e pelos testes de instalação exigidos. Os comandos abaixo usam o helper legado da tag, com seu próprio contrato de variáveis; não usam a entrada Stable nem o Bootstrap.
+O Release Bootstrap permanece indisponível nesta versão. Os comandos abaixo usam o helper legado da tag, com seu próprio contrato de variáveis; não usam a entrada Stable nem o Bootstrap.
 
 Baixe o instalador:
 

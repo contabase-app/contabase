@@ -22,25 +22,26 @@ func TestInvoiceDayHeadingDoesNotStick(t *testing.T) {
 	}
 }
 
-// Reservas and Limites share the metas overview. Their monetary values must
-// start at the same left edge as the labels on every container width.
+// O resumo de Metas empilha rótulo e valor na mesma borda esquerda, com a
+// contagem de limites como texto secundário à direita, em todas as larguras.
 func TestMetasOverviewValuesAlignLeft(t *testing.T) {
 	css := readTestFile(t, "assets/css/metas.css")
-	rules := regexp.MustCompile(`(?s)\.metas-overview__[^{}]*\.ui-kpi__value[^{}]*\{[^}]*\}`).FindAllString(css, -1)
-	if len(rules) == 0 {
-		t.Fatal("metas overview value rules not found")
+	metric := regexp.MustCompile(`(?s)\.metas-overview__metric\s*\{[^}]*\}`).FindString(css)
+	if metric == "" {
+		t.Fatal("metas overview metric rule not found")
 	}
-	for _, rule := range rules {
-		if regexp.MustCompile(`text-align\s*:\s*right`).MatchString(rule) {
-			t.Fatalf("metas overview value must not align right, got %q", rule)
-		}
-		if regexp.MustCompile(`justify-self\s*:\s*end`).MatchString(rule) {
-			t.Fatalf("metas overview value must not be pushed to the end, got %q", rule)
-		}
+	if !strings.Contains(metric, "min-width: 0") {
+		t.Fatalf("metas overview metric must keep a bounded column, got %q", metric)
 	}
-	base := regexp.MustCompile(`(?s)\.metas-overview__metric \.ui-kpi__value\s*\{[^}]*\}`).FindString(css)
-	if !strings.Contains(base, "text-align: left") || !strings.Contains(base, "justify-self: start") {
-		t.Fatalf("metas overview base value must align left, got %q", base)
+	value := regexp.MustCompile(`(?s)\.metas-overview__value\s*\{[^}]*\}`).FindString(css)
+	if value == "" {
+		t.Fatal("metas overview value rule not found")
+	}
+	if regexp.MustCompile(`text-align\s*:\s*right`).MatchString(value) {
+		t.Fatalf("metas overview value must not align right, got %q", value)
+	}
+	if !strings.Contains(value, "font-variant-numeric: tabular-nums") {
+		t.Fatalf("metas overview value must keep tabular numerals, got %q", value)
 	}
 }
 

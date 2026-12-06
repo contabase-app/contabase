@@ -13,8 +13,9 @@ import (
 
 func TestShouldScheduleFutureFormPaymentEligibility(t *testing.T) {
 	t.Setenv("CONTABASE_TIMEZONE", "America/Sao_Paulo")
-	future := MustCivilWriteDate(formSchedulingDateAfterToday(t, 1))
-	today := MustCivilWriteDate(civildate.CivilDateToday(appTimeLocation()).String())
+	now := time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC)
+	future := MustCivilWriteDate("2026-12-06")
+	today := MustCivilWriteDate("2026-12-05")
 
 	tests := []struct {
 		name        string
@@ -34,8 +35,29 @@ func TestShouldScheduleFutureFormPaymentEligibility(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := shouldScheduleFutureFormPayment(tc.date, tc.status, tc.trType, tc.accountType); got != tc.want {
+			if got := shouldScheduleFutureFormPayment(tc.date, tc.status, tc.trType, tc.accountType, now); got != tc.want {
 				t.Fatalf("shouldScheduleFutureFormPayment() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEditPaymentCivilBoundary(t *testing.T) {
+	date := MustCivilWriteDate("2026-12-01")
+	for _, tc := range []struct {
+		zone string
+		at   time.Time
+		want bool
+	}{
+		{"America/Sao_Paulo", time.Date(2026, 12, 1, 2, 59, 59, 0, time.UTC), true},
+		{"America/Sao_Paulo", time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC), false},
+		{"UTC", time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC), true},
+		{"UTC", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), false},
+	} {
+		t.Run(tc.zone+"/"+tc.at.Format(time.RFC3339), func(t *testing.T) {
+			t.Setenv("CONTABASE_TIMEZONE", tc.zone)
+			if got := shouldScheduleFutureFormPayment(date, models.PaymentStatusPaid, models.TransactionTypeExpense, models.AccountTypeChecking, tc.at); got != tc.want {
+				t.Fatalf("schedule = %t, want %t", got, tc.want)
 			}
 		})
 	}

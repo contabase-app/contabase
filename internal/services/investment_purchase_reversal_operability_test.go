@@ -205,7 +205,7 @@ func TestInvestmentReversalReceiptSurvivesSchema83Reopen(t *testing.T) {
 	}
 	t.Cleanup(func() { reopened.Close() })
 	var version int
-	if err := reopened.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 83 {
+	if err := reopened.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 84 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	var legacy int

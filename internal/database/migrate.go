@@ -45,7 +45,7 @@ func calculateInvoiceDates(t time.Time, closingDay, dueDay int64) (closingUnix, 
 	return closingUnix, dueUnix, reference
 }
 
-const currentSchemaVersion = 83
+const currentSchemaVersion = 84
 
 type migration struct {
 	version int
@@ -1926,6 +1926,7 @@ END`,
 	{version: 81, name: "investment_record_cancellation", up: migrateInvestmentRecordCancellations},
 	{version: 82, name: "investment_purchase_reversal_operability", up: migrateInvestmentPurchaseReversals82},
 	{version: 83, name: "reserve_physical_removal", up: migrateReservePhysicalRemoval},
+	{version: 84, name: "investment_patrimony_integration", up: migrateInvestmentPatrimony84},
 	// Experimental migration 78 is not homologated. Apply it explicitly in
 	// candidate tests only; normal startup skips it and applies schema 79.
 }

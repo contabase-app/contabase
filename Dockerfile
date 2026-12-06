@@ -1,4 +1,6 @@
-FROM node:24-bookworm-slim AS css-builder
+# syntax=docker/dockerfile:1
+
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS css-builder
 
 WORKDIR /app
 
@@ -14,7 +16,7 @@ COPY scripts/build-css.sh scripts/build-css.sh
 
 RUN bash scripts/build-css.sh
 
-FROM golang:1.26.11-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS builder
 
 WORKDIR /app
 
@@ -25,13 +27,15 @@ COPY . .
 
 COPY --from=css-builder /app/assets/css/style.css /app/assets/css/style.css
 
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
     APP_VERSION="${VERSION:-$(cat VERSION 2>/dev/null || echo dev)}" && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X 'github.com/contabase-app/contabase/internal/version.Version=${APP_VERSION}'" -o /app/server ./cmd/server && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/admin ./cmd/admin
+    CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH}" go build -ldflags="-s -w -X 'github.com/contabase-app/contabase/internal/version.Version=${APP_VERSION}'" -o /app/server ./cmd/server && \
+    CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH}" go build -ldflags="-s -w" -o /app/admin ./cmd/admin
 
 FROM alpine:3.21
 

@@ -70,7 +70,9 @@ echo "== Go tests (UTC, uncached) =="
 go_test_start="$SECONDS"
 go_test_log="$(mktemp "${TMPDIR:-/tmp}/contabase-go-tests.XXXXXX")"
 go_test_status=0
-TZ=UTC go test -timeout=20m ./... -count=1 | tee "$go_test_log" || go_test_status=$?
+go_test_timeout="${GO_TEST_TIMEOUT:-20m}"
+printf 'Go test timeout: %s\n' "$go_test_timeout"
+TZ=UTC go test -timeout="$go_test_timeout" ./... -count=1 | tee "$go_test_log" || go_test_status=$?
 ./.github/scripts/summarize-go-test-durations.sh "$go_test_log"
 echo "== Duracao total do passo de testes: $((SECONDS - go_test_start))s =="
 rm -f "$go_test_log"
@@ -113,6 +115,9 @@ echo "== Installer Release preflight =="
 
 echo "== R3 workflow hardening contracts =="
 ./scripts/tests/test_workflow_hardening.sh
+
+echo "== Workflow platform guard contracts =="
+./scripts/tests/test_workflow_guards.sh
 
 echo "== Build release packages =="
 rm -rf "$dist_dir" "$work_dir"

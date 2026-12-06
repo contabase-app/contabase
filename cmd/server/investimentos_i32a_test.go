@@ -115,24 +115,27 @@ func TestInvestimentosI32AAccountsDashboardReadOnlyAndCoverage(t *testing.T) {
 						t.Fatalf("dashboard still exposes patrimonial content %q", unwanted)
 					}
 				}
-				for _, want := range []string{"Saldo financeiro", "Investimento A", "Outra corretora", "R$ 1.000,00", "R$ 450,00", "Saldo total"} {
+				for _, want := range []string{"Saldo", "Investimento A", "Outra corretora", "R$ 1.000,00", "R$ 450,00", "Saldo total"} {
 					if !strings.Contains(body, want) {
 						t.Fatalf("dashboard missing %q", want)
 					}
 				}
-				if got := strings.Count(body, "Saldo financeiro"); got != 2 {
+				if got := strings.Count(body, ">Saldo<"); got != 2 {
 					t.Fatalf("dashboard financial balance identifier rendered %d times, want 2 investment accounts", got)
 				}
 				continue
 			}
-			for _, want := range []string{"Posição aplicada conhecida", "Saldo financeiro", "R$ 2.900,00", "Parcial — caixa livre da corretora ainda não conciliado", "4 aplicação(ões) sem posição válida", "Não representam patrimônio total nem dinheiro livre comprovado"} {
+			for _, want := range []string{"Saldo registrado na conta", "R$ 1.000,00"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("%s missing %q", path, want)
 				}
 			}
-			for _, date := range []string{`datetime="2026-02-01"`, `datetime="2026-04-01"`} {
-				if !strings.Contains(body, date) {
-					t.Fatalf("%s lost independent position date %s", path, date)
+			if path == "/configuracoes/contas" && !strings.Contains(body, "R$ 450,00") {
+				t.Fatal("accounts list missing the second investment account balance")
+			}
+			for _, unwanted := range []string{"Posição aplicada conhecida", "Cobertura parcial", "R$ 2.900,00", "4 aplicação(ões) sem posição válida", "Não representam patrimônio total nem dinheiro livre comprovado"} {
+				if strings.Contains(body, unwanted) {
+					t.Fatalf("%s still shows the expanded patrimony block %q", path, unwanted)
 				}
 			}
 			if path == "/configuracoes/contas" && !strings.Contains(body, "conta(s) arquivada(s) com aplicações mantidas") {

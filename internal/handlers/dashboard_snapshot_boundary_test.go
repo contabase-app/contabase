@@ -312,7 +312,9 @@ func TestDashboardSnapshotHTMXDoesNotPrepareAndFailureDoesNotRender(t *testing.T
 	a := seedF1Base(t, db, "hx-snapshot")
 	execTestSQL(t, db, `INSERT INTO credit_cards(id,account_id,closing_day,due_day,credit_limit) VALUES('hx-settings',?,20,10,100000)`, a.card)
 	handler := DashboardV2Handler{DB: db, UserID: a.user, WorkspaceID: a.ws, Templates: template.Must(template.New("dashboard-preview-page").Parse(`V2 {{.SelectedMonth}}`))}
-	request := httptest.NewRequest("GET", "/?mes=2026-11&fluxo=12m", nil)
+	now := time.Now()
+	selectedMonth := now.Format("2006-01")
+	request := httptest.NewRequest("GET", "/?mes="+selectedMonth+"&fluxo=12m", nil)
 	request.Header.Set("HX-Request", "true")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
@@ -324,10 +326,10 @@ func TestDashboardSnapshotHTMXDoesNotPrepareAndFailureDoesNotRender(t *testing.T
 	if count != 0 {
 		t.Fatalf("HTMX created %d invoices", count)
 	}
-	if err := prepareDashboardInvoices(db, a.ws, projectionTestNow()); err != nil {
+	if err := prepareDashboardInvoices(db, a.ws, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareDashboardInvoices(db, a.ws, projectionTestNow()); err != nil {
+	if err := prepareDashboardInvoices(db, a.ws, now); err != nil {
 		t.Fatal(err)
 	}
 	db.QueryRow(`SELECT COUNT(*) FROM invoices`).Scan(&count)
@@ -336,7 +338,7 @@ func TestDashboardSnapshotHTMXDoesNotPrepareAndFailureDoesNotRender(t *testing.T
 	}
 	recorder = httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
-	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), "V2 2026-11") {
+	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), "V2 "+selectedMonth) {
 		t.Fatalf("refresh=%d %s", recorder.Code, recorder.Body.String())
 	}
 	db.QueryRow(`SELECT COUNT(*) FROM invoices`).Scan(&count)
@@ -345,7 +347,7 @@ func TestDashboardSnapshotHTMXDoesNotPrepareAndFailureDoesNotRender(t *testing.T
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := buildDashboardV2Snapshot(ctx, db, a.user, a.ws, projectionTestNow(), "6m", "", true); err != context.Canceled {
+	if _, err := buildDashboardV2Snapshot(ctx, db, a.user, a.ws, now, "6m", "", true); err != context.Canceled {
 		t.Fatalf("cancelled=%v", err)
 	}
 }

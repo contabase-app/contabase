@@ -1,13 +1,31 @@
 {{define "investimento-valuation-form"}}
-<form method="post" action="/investimentos/{{.Investment.ID}}/valuations" hx-post="/investimentos/{{.Investment.ID}}/valuations" hx-swap="none" hx-indicator="#htmx-indicator" data-investment-operation hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="space-y-4">
+<form method="post" action="/investimentos/{{.Investment.ID}}/valuations{{.ListQuery}}" hx-post="/investimentos/{{.Investment.ID}}/valuations{{.ListQuery}}" hx-swap="none" hx-indicator="#htmx-indicator" data-investment-operation data-investment-closure-form hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="space-y-4">
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <input type="hidden" name="request_id" value="{{.ValuationRequestID}}">
+    <input type="hidden" name="prior_operations_token" value="{{.OperationsToken}}">
     <fieldset class="investment-fieldset">
-        <legend>Posição observada</legend>
+        <legend>Valor do investimento</legend>
         <div class="investment-field-grid">
-            <div><label class="ui-label" for="investment-valuation-date">Data da posição</label><input id="investment-valuation-date" type="date" name="valuation_date" min="{{.Investment.AppliedDate}}" class="ui-input" required><p class="investment-help">Informe a data em que este valor foi observado. Mesma data corrige o valor anterior.</p></div>
-            <div><label class="ui-label" for="investment-valuation-amount">Valor atual (R$)</label><input id="investment-valuation-amount" type="text" inputmode="decimal" name="amount" data-investment-money="zero" data-investment-money-dial placeholder="R$ 1.234,56" class="ui-input" aria-describedby="investment-valuation-help" required><p id="investment-valuation-help" data-investment-dial-help="zero" class="investment-help">Digite em reais, com até duas casas decimais. Zero indica perda total.</p></div>
+            <div><label class="ui-label" for="investment-valuation-date">Data de referência</label><input id="investment-valuation-date" data-valuation-date type="date" name="valuation_date" min="{{.Investment.AppliedDate}}" value="{{.ValuationDate}}" class="ui-input" required><p class="investment-help">Informe a data de referência deste valor. A mesma data corrige o valor anterior.</p></div>
+            <div><label class="ui-label" for="investment-valuation-amount">Valor atual (R$)</label><input id="investment-valuation-amount" type="text" inputmode="decimal" name="amount" data-investment-money="zero" data-investment-money-dial placeholder="R$ 1.234,56" value="{{.ValuationAmountInput}}" class="ui-input" aria-describedby="investment-valuation-help" required><p id="investment-valuation-help" data-investment-dial-help="zero" class="investment-help">Digite em reais, com até duas casas decimais. Informe zero se o valor do investimento for zero.</p></div>
         </div>
     </fieldset>
-    <button type="submit" class="ui-btn ui-btn--primary">Salvar posição</button>
+    {{if .ValuationDecisions}}
+    <fieldset class="investment-fieldset" data-valuation-decisions hidden>
+        <legend>Operações que precisam de confirmação</legend>
+        <p class="investment-help">Só pedimos confirmação para operações até a data de referência que ocorreram no mesmo dia ou foram registradas depois dela.</p>
+        {{range .ValuationDecisions}}
+        <div class="investment-decision-row" data-operation-date="{{.DateISO}}" data-operation-recorded="{{.RecordedDateISO}}" data-operation-initial="{{if .Initial}}true{{else}}false{{end}}" hidden>
+            <span><strong>{{.Question}}</strong><br><span>{{.Label}} · <span data-sensitive>{{.Amount}}</span></span></span>
+            <select name="decision" class="ui-select" aria-label="{{.Question}}">
+                <option value="" selected>Selecione</option>
+                <option value="{{.Kind}}|{{.ID}}|true">Sim, já está incluído</option>
+                <option value="{{.Kind}}|{{.ID}}|false">Não, ainda não está incluído</option>
+            </select>
+        </div>
+        {{end}}
+    </fieldset>
+    {{end}}
+    <button type="submit" class="ui-btn ui-btn--primary">Salvar valor</button>
 </form>
 {{end}}

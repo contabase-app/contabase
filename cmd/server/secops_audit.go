@@ -518,6 +518,13 @@ type statusRecorder struct {
 	capturedSecOpsHeads http.Header
 }
 
+// Unwrap keeps response-controller features (deadlines, flushing and
+// hijacking) reachable through the audit middleware. Import uploads depend on
+// the per-request read deadline extension.
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
 func (r *statusRecorder) WriteHeader(statusCode int) {
 	r.captureAndStripSecOpsHeaders()
 	r.code = statusCode

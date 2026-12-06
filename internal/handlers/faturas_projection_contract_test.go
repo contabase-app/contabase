@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"database/sql"
+	"fmt"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -234,12 +236,61 @@ func countVirtualInvoices(invoices []InvoiceRow) int {
 	return count
 }
 
+type projectionErrorScenario struct {
+	versionedInvoiceScenario
+	targetYear  int
+	targetMonth int
+}
+
+// newProjectionErrorScenario builds the same contract as
+// newVersionedInvoiceScenario, but anchors the reference month to the current
+// UTC month and returns a target two months ahead. That keeps the virtual
+// invoice path valid across month/year boundaries without changing the
+// production clock or the original assertions.
+func newProjectionErrorScenario(t *testing.T, ws string) projectionErrorScenario {
+	t.Helper()
+	db, base := newRecurringInvoiceTestBase(t, ws)
+	now := time.Now().UTC()
+	referenceTime := time.Date(now.Year(), now.Month(), 1, 12, 0, 0, 0, time.UTC)
+	reference := referenceTime.Format("2006-01")
+	cycleStart, cycleEnd := invoiceCycleBoundsForReference(referenceTime.Year(), referenceTime.Month(), 20, 10)
+	occurrence := time.Unix(cycleStart, 0).UTC().Add(48 * time.Hour)
+	if occurrence.Unix() >= cycleEnd {
+		t.Fatalf("fixture occurrence outside invoice cycle")
+	}
+	scenario := versionedInvoiceScenario{
+		db:         db,
+		base:       base,
+		reference:  reference,
+		invoiceID:  "invoice-" + ws,
+		seriesID:   "series-" + ws,
+		ruleID:     "rule-" + ws,
+		txID:       "tx-" + ws,
+		occurrence: occurrence,
+	}
+	addOpenInvoiceFutureClosing(t, db, scenario.invoiceID, base.card, reference, now)
+	addRecurringInvoiceSeries(t, db, scenario.seriesID, base.ws, base.user)
+	addRecurringInvoiceRule(t, db, recurringInvoiceRuleTestSeed{
+		ID: scenario.ruleID, SeriesID: scenario.seriesID, WorkspaceID: base.ws,
+		UserID: base.user, AccountID: base.card, CategoryID: base.category,
+		Amount: 12990, Description: "Assinatura sintética", Start: occurrence,
+		EffectiveStart: 5, Active: true,
+	})
+	addRecurringInvoiceTx(t, db, base, scenario.txID, scenario.ruleID, scenario.seriesID, scenario.invoiceID, 12990, 5, occurrence)
+	target := referenceTime.AddDate(0, 2, 0)
+	return projectionErrorScenario{
+		versionedInvoiceScenario: scenario,
+		targetYear:               target.Year(),
+		targetMonth:              int(target.Month()),
+	}
+}
+
 func TestBuildLancamentosFailsLoudlyOnVirtualInvoiceProjectionError(t *testing.T) {
 	t.Setenv("CONTABASE_TIMEZONE", "UTC")
-	scenario := newVersionedInvoiceScenario(t, "ws-proj-lancamentos-error", 5)
+	scenario := newProjectionErrorScenario(t, "ws-proj-lancamentos-error")
 	handler := TransactionHandler{DB: scenario.db, WorkspaceID: scenario.base.ws, UserID: scenario.base.user}
 
-	baseline, err := handler.buildLancamentosData("", 1, 2027, LancamentosFilters{})
+	baseline, err := handler.buildLancamentosData("", scenario.targetMonth, scenario.targetYear, LancamentosFilters{})
 	if err != nil {
 		t.Fatalf("baseline build: %v", err)
 	}
@@ -249,7 +300,7 @@ func TestBuildLancamentosFailsLoudlyOnVirtualInvoiceProjectionError(t *testing.T
 
 	execTestSQL(t, scenario.db, `ALTER TABLE recurring_occurrence_skips RENAME TO recurring_occurrence_skips_unavailable`)
 
-	if _, err := handler.buildLancamentosData("", 1, 2027, LancamentosFilters{}); err == nil {
+	if _, err := handler.buildLancamentosData("", scenario.targetMonth, scenario.targetYear, LancamentosFilters{}); err == nil {
 		t.Fatal("buildLancamentosData must propagate the financial projection error")
 	}
 }
@@ -262,11 +313,16 @@ func TestLancamentosHTTPReportsProjectionUnavailable(t *testing.T) {
 			name = "htmx"
 		}
 		t.Run(name, func(t *testing.T) {
-			scenario := newVersionedInvoiceScenario(t, "ws-proj-http-"+name, 5)
-			handler := TransactionHandler{DB: scenario.db, WorkspaceID: scenario.base.ws, UserID: scenario.base.user}
+			scenario := newProjectionErrorScenario(t, "ws-proj-http-"+name)
+			handler := TransactionHandler{
+				DB:          scenario.db,
+				WorkspaceID: scenario.base.ws,
+				UserID:      scenario.base.user,
+				Templates:   template.Must(template.New("lancamentos-page").Parse("ok")),
+			}
 			execTestSQL(t, scenario.db, `ALTER TABLE recurring_occurrence_skips RENAME TO recurring_occurrence_skips_unavailable`)
 
-			req := httptest.NewRequest(http.MethodGet, "/lancamentos?mes=1&ano=2027", nil)
+			req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/lancamentos?mes=%d&ano=%d", scenario.targetMonth, scenario.targetYear), nil)
 			if htmx {
 				req.Header.Set("HX-Request", "true")
 			}

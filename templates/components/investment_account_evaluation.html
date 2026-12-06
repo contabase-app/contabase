@@ -1,0 +1,72 @@
+{{define "investment-account-source-form"}}
+{{if .CanConfigure}}
+<form method="post" action="/investimentos/{{.RepresentativeInvestmentID}}/fonte" class="investment-evaluation-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <fieldset class="investment-evaluation-fieldset">
+        <legend>Valor exibido no Dashboard</legend>
+        <div class="investment-evaluation-options">
+            <label class="investment-confirm-field">
+                <input type="radio" name="source" value="PATRIMONY" {{if ne .PreferredSource "FINANCIAL"}}checked{{end}}>
+                <span><strong>Usar o valor atualizado dos investimentos</strong><small>Recomendado e padrão. Usa a posição patrimonial quando os investimentos estão conferidos.</small></span>
+            </label>
+            <label class="investment-confirm-field">
+                <input type="radio" name="source" value="FINANCIAL" {{if eq .PreferredSource "FINANCIAL"}}checked{{end}}>
+                <span><strong>Usar o saldo registrado na conta</strong><small>Usa o saldo financeiro registrado nas movimentações da conta.</small></span>
+            </label>
+        </div>
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--sm">Salvar preferência</button>
+    </fieldset>
+</form>
+{{end}}
+{{end}}
+
+{{define "investment-account-coverage-confirm"}}
+{{if .CanConfirm}}
+<form method="post" action="/investimentos/{{.RepresentativeInvestmentID}}/cobertura" class="investment-evaluation-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <input type="hidden" name="request_id" value="{{.CoverageRequestID}}">
+    <input type="hidden" name="coverage_token" value="{{.CoverageToken}}">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <label class="investment-confirm-field" for="coverage-confirm-{{.AccountID}}">
+        <input id="coverage-confirm-{{.AccountID}}" type="checkbox" name="confirm" value="1" required>
+        <span>Confirmo que os investimentos cadastrados representam todos os recursos desta conta.</span>
+    </label>
+    <button type="submit" class="ui-btn ui-btn--primary ui-btn--sm">Confirmar investimentos</button>
+</form>
+{{end}}
+{{end}}
+
+{{define "investment-account-coverage-revoke"}}
+{{if .CanRevoke}}
+<form method="post" action="/investimentos/{{.RepresentativeInvestmentID}}/cobertura" class="investment-evaluation-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <input type="hidden" name="request_id" value="{{.CoverageRequestID}}">
+    <input type="hidden" name="coverage_token" value="{{.CoverageToken}}">
+    <input type="hidden" name="statement" value="REVOKED">
+    <input type="hidden" name="return_to" value="{{.ReturnTo}}">
+    <label class="investment-confirm-field" for="coverage-revoke-{{.AccountID}}">
+        <input id="coverage-revoke-{{.AccountID}}" type="checkbox" name="confirm" value="1" required>
+        <span>Confirmo que quero desfazer a conferência dos investimentos desta conta.</span>
+    </label>
+    <button type="submit" class="ui-btn ui-btn--secondary ui-btn--sm">Desfazer conferência</button>
+</form>
+{{end}}
+{{end}}
+
+{{define "investment-account-evaluation-controls"}}
+{{if .CanConfigure}}
+    {{template "investment-account-source-form" .}}
+    {{if .CanConfirm}}
+        {{template "investment-account-coverage-confirm" .}}
+    {{else if .CanRevoke}}
+        {{template "investment-account-coverage-revoke" .}}
+    {{end}}
+{{else if .Applications}}
+<p class="investment-evaluation-readonly">A avaliação desta conta é somente leitura para o seu perfil.</p>
+{{else if .Pending}}
+<p class="investment-evaluation-readonly">Resolva as pendências desta conta antes de configurar a avaliação.</p>
+{{else}}
+<p class="investment-evaluation-readonly">Cadastre uma aplicação para configurar a avaliação desta conta.</p>
+{{end}}
+{{end}}

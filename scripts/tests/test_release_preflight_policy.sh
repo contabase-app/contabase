@@ -37,11 +37,14 @@ assert_count() {
 
 preflight=".github/workflows/release-preflight.yml"
 release=".github/workflows/release-artifacts.yml"
+close_pr=".github/workflows/close-pull-requests.yml"
+promote=".github/workflows/promote-ghcr-beta.yml"
 validation=".github/scripts/release-validation.sh"
 busybox=".github/scripts/run-backup-restore-busybox.sh"
 publisher="${CONTABASE_PUBLISHER_PATH:-}"
 
-for script in "$validation" "$busybox"; do
+for script in "$validation" "$busybox" ".github/scripts/check-workflow-platform-guards.sh" \
+  "scripts/tests/test_workflow_guards.sh"; do
   bash -n "$script"
 done
 
@@ -49,6 +52,10 @@ assert_contains "$preflight" "Release Preflight"
 assert_contains "$preflight" "- beta"
 assert_contains "$preflight" "- main"
 assert_contains "$preflight" "contents: read"
+assert_contains "$preflight" "github.repository == 'contabase-app/contabase'"
+assert_contains "$release" "github.repository == 'contabase-app/contabase'"
+assert_contains "$close_pr" "github.repository == 'contabase-app/contabase'"
+assert_contains "$promote" "github.repository == 'contabase-app/contabase'"
 assert_contains "$preflight" "./.github/scripts/release-validation.sh"
 assert_contains "$preflight" "./.github/scripts/run-backup-restore-busybox.sh"
 assert_contains "$preflight" "stat_family: GNU"
@@ -61,9 +68,11 @@ assert_contains "$release" "origin/beta no longer points to the tagged commit"
 assert_contains "$release" "No successful Release Preflight exists"
 assert_absent "$release" "ghcr.io/contabase-app/contabase:beta"
 assert_contains "$validation" "./.github/scripts/check-public-paths.sh"
-assert_contains "$validation" "TZ=UTC go test -timeout=20m ./... -count=1"
+assert_contains "$validation" 'GO_TEST_TIMEOUT:-20m'
+assert_contains "$validation" 'TZ=UTC go test -timeout="$go_test_timeout" ./... -count=1'
 assert_absent "$validation" "-short"
 assert_contains "$validation" "summarize-go-test-durations.sh"
+assert_contains "$validation" "scripts/tests/test_workflow_guards.sh"
 assert_contains "$validation" "go vet ./..."
 assert_contains "$validation" "go build ./..."
 assert_contains "$validation" "GOARCH=\"\$arch\""

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // insertInstitutionTestAccount cria uma conta fora do fluxo de criação para que
@@ -29,6 +30,49 @@ func accountProviderState(t *testing.T, h ConfiguracoesHandler, id string) (name
 		t.Fatalf("read account %s: %v", id, err)
 	}
 	return name, providerSlug, accType, color, initial, current
+}
+
+func TestContasInlineSaveInvestmentTypeConversion(t *testing.T) {
+	h := newConfiguracoesRenderTestHandler(t)
+	now := time.Now().Unix()
+	execTestSQL(t, h.DB, `
+		INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance)
+		VALUES ('inv-history', ?, 'Investimento com histórico', 'INVESTMENT', 0, 0)
+	`, h.WorkspaceID)
+	execTestSQL(t, h.DB, `
+		INSERT INTO investments (id, workspace_id, account_id, name, kind, principal_cents, tax_regime, applied_date, created_by, created_at, updated_at)
+		VALUES ('inv-history-row', ?, 'inv-history', 'CDB', 'CDB', 1000, 'ISENTO_PF', '2026-01-01', ?, ?, ?)
+	`, h.WorkspaceID, h.UserID, now, now)
+	form := url.Values{
+		"name": {"Investimento"}, "type": {"CHECKING"}, "color": {"#123456"}, "icon": {""},
+		"provider_slug": {"custom"}, "provider_custom_name": {"Cooperativa Local"},
+	}
+	rr := httptest.NewRecorder()
+	h.HandleContasInlineSave(rr, formPost("/configuracoes/contas/inv-history/salvar", form), "inv-history")
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("conversion with history status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if _, _, kind, _, _, _ := accountProviderState(t, h, "inv-history"); kind != "INVESTMENT" {
+		t.Fatalf("type=%q want INVESTMENT", kind)
+	}
+
+	execTestSQL(t, h.DB, `
+		INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance, investment_valuation_source)
+		VALUES ('inv-clean', ?, 'Investimento sem histórico', 'INVESTMENT', 0, 0, 'FINANCIAL')
+	`, h.WorkspaceID)
+	form.Set("name", "Conta antiga")
+	rr = httptest.NewRecorder()
+	h.HandleContasInlineSave(rr, formPost("/configuracoes/contas/inv-clean/salvar", form), "inv-clean")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("clean conversion status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var kind, source string
+	if err := h.DB.QueryRow(`SELECT type, COALESCE(investment_valuation_source,'') FROM accounts WHERE id='inv-clean'`).Scan(&kind, &source); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "CHECKING" || source != "" {
+		t.Fatalf("clean conversion type=%q source=%q", kind, source)
+	}
 }
 
 // T1 — Stripe entra no catálogo canônico usado por todas as contas.

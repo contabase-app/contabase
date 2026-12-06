@@ -243,7 +243,7 @@ func TestInvestimentosI12DrawersAndReaisOperations(t *testing.T) {
 	before := investmentI12LedgerState(t, h)
 	rr := h.request(t, "GET", "/investimentos", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
-	for _, want := range []string{`<dialog id="investment-create-panel"`, `data-investment-open="investment-create-panel"`, `data-investment-money="positive"`, "Nenhum investimento neste filtro"} {
+	for _, want := range []string{`<dialog id="investment-create-panel"`, `data-investment-open="investment-create-panel"`, `data-investment-money="positive"`, "Nenhuma aplicação encontrada"} {
 		if !strings.Contains(rr.Body.String(), want) {
 			t.Fatalf("empty/create missing %s", want)
 		}

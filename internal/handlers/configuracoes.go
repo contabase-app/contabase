@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ import (
 	"github.com/contabase-app/contabase/internal/paths"
 	"github.com/contabase-app/contabase/internal/repository"
 	"github.com/contabase-app/contabase/internal/security"
+	"github.com/contabase-app/contabase/internal/services"
 	"github.com/contabase-app/contabase/internal/updates"
 
 	"github.com/google/uuid"
@@ -58,6 +60,9 @@ type ConfiguracoesHandler struct {
 	ActorRole           string
 	CanConfigRead       bool
 	CanConfigWrite      bool
+	CanInvestmentsRead  bool
+	CanInvestmentsWrite bool
+	CSRFToken           string
 	BaseURL             string
 	AuditEventFilter    string
 	AuditSeverityFilter string
@@ -178,22 +183,24 @@ type CategoryParentOption struct {
 }
 
 type ConfigAccountRow struct {
-	InvestmentPatrimony *investmentPatrimonyView
-	ID                  string
-	Name                string
-	Type                string
-	TypeLabel           string
-	Color               string
-	Icon                string
-	ProviderSlug        string
-	ProviderMark        string
-	ProviderLogoPath    string
-	ProviderPicker      AccountProviderPickerData
-	Balance             string
-	BalanceCents        int64
-	BalanceInput        string
-	SortOrder           int64
-	Archived            bool
+	InvestmentPatrimony  *investmentPatrimonyView
+	InvestmentEvaluation *investmentAccountEvaluationView
+	ID                   string
+	Name                 string
+	Type                 string
+	TypeLabel            string
+	Color                string
+	Icon                 string
+	ProviderSlug         string
+	ProviderMark         string
+	ProviderLogoPath     string
+	ProviderPicker       AccountProviderPickerData
+	Balance              string
+	BalanceCents         int64
+	BalanceInput         string
+	SortOrder            int64
+	Archived             bool
+	Drawer               bool
 }
 
 type ConfigCardRow struct {
@@ -305,7 +312,7 @@ type SecurityLogRow struct {
 
 func (h *ConfiguracoesHandler) HandleConfiguracoesConceito(w http.ResponseWriter, r *http.Request) {
 	section := normalizeConfigSection(r.URL.Query().Get("secao"), h.ActorRole)
-	data, err := h.buildConfigRenderData(section, "", "", true)
+	data, err := h.buildConfigRenderData(r.Context(), section, "", "", true)
 	if err != nil {
 		log.Printf("build configuracoes error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -321,10 +328,25 @@ func (h *ConfiguracoesHandler) HandleConfiguracoesConceito(w http.ResponseWriter
 	buf.WriteTo(w)
 }
 
+func configEvaluationFlash(query string) string {
+	switch query {
+	case "salva":
+		return "Preferência salva: valor atualizado dos investimentos. Se o Dashboard continuar usando o saldo registrado na conta, confira as pendências desta conta."
+	case "financeira":
+		return "Preferência salva: saldo registrado na conta. O Dashboard usará esse saldo."
+	case "cobertura":
+		return "Investimentos conferidos. O valor atualizado fica disponível para esta conta; o Dashboard respeita a preferência escolhida."
+	case "revogada":
+		return "Conferência desfeita. O Dashboard volta ao saldo registrado na conta até nova conferência."
+	default:
+		return ""
+	}
+}
+
 func (h *ConfiguracoesHandler) HandleConfiguracoesSection(w http.ResponseWriter, r *http.Request, section string) {
 	section = normalizeConfigSection(section, h.ActorRole)
 	isHTMX := r.Header.Get("HX-Request") == "true"
-	data, err := h.buildConfigRenderData(section, "", "", !isHTMX)
+	data, err := h.buildConfigRenderData(r.Context(), section, "", configEvaluationFlash(r.URL.Query().Get("avaliacao")), !isHTMX)
 	if err != nil {
 		log.Printf("build configuracoes section error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -1096,7 +1118,7 @@ func (h *ConfiguracoesHandler) HandleCartoesEdit(w http.ResponseWriter, r *http.
 }
 
 func (h *ConfiguracoesHandler) HandleContasView(w http.ResponseWriter, r *http.Request, accountID string) {
-	h.renderAccountRow(w, accountID)
+	h.renderAccountRow(w, r, accountID)
 }
 
 func (h *ConfiguracoesHandler) HandleContasInlineForm(w http.ResponseWriter, r *http.Request, accountID string) {
@@ -1118,8 +1140,25 @@ func (h *ConfiguracoesHandler) HandleContasInlineForm(w http.ResponseWriter, r *
 	row.ProviderMark = accountProviderMark(row.ProviderSlug, row.Name)
 	row.ProviderLogoPath = accountProviderLogoPathForAccount(row.ProviderSlug, row.Name)
 	row.ProviderPicker = newAccountProviderPickerData(row.ProviderSlug, row.Name, row.Color)
+	row.Drawer = r.URL.Query().Get("drawer") == "1"
 	if row.Icon == "" {
 		row.Icon = accountVisualByProvider(row.ProviderSlug, row.Type)
+	}
+	if row.Type == models.AccountTypeInvestment && h.CanInvestmentsRead && features.FromEnv().Investments && h.DB != nil && h.WorkspaceID != "" {
+		now := appTime(time.Now())
+		evaluations, err := services.ReadWorkspaceInvestmentEvaluations(r.Context(), h.DB, h.WorkspaceID, now)
+		if err == nil {
+			views, viewErr := buildInvestmentAccountEvaluationViews(r.Context(), h.DB, h.WorkspaceID, h.CSRFToken, "configuracoes", h.CanInvestmentsWrite, evaluations, now)
+			if viewErr == nil {
+				for i := range views {
+					if views[i].AccountID == row.ID {
+						view := views[i]
+						row.InvestmentEvaluation = &view
+						break
+					}
+				}
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	h.Templates.ExecuteTemplate(w, "config-contas-row-edit", row)
@@ -1130,44 +1169,90 @@ func (h *ConfiguracoesHandler) HandleContasInlineSave(w http.ResponseWriter, r *
 		http.Error(w, "formulário inválido", http.StatusBadRequest)
 		return
 	}
+	drawer := strings.TrimSpace(r.FormValue("surface")) == "drawer"
+	fail := func(message string, status int) {
+		if drawer {
+			h.renderConfigSectionWithFlash(w, "contas", message, "")
+			return
+		}
+		http.Error(w, message, status)
+	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	accType := normalizeAccountType(r.FormValue("type"))
 	color := normalizeHexColor(r.FormValue("color"), "#6B7280")
 	icon := normalizeIconName(r.FormValue("icon"))
 	if name == "" || accType == "" {
-		http.Error(w, "nome e tipo obrigatórios", http.StatusBadRequest)
+		fail("nome e tipo obrigatórios", http.StatusBadRequest)
 		return
 	}
 	// A instituição é metadado visual e continua opcional na edição: sem seleção
 	// no formulário, o valor já gravado é preservado.
-	var currentProviderSlug string
+	var currentProviderSlug, currentType string
 	if err := h.DB.QueryRow(`
-		SELECT COALESCE(NULLIF(provider_slug, ''), 'custom')
+		SELECT COALESCE(NULLIF(provider_slug, ''), 'custom'), type
 		FROM accounts
 		WHERE id = ? AND workspace_id = ? AND type != 'CREDIT_CARD'
-	`, accountID, h.WorkspaceID).Scan(&currentProviderSlug); err != nil {
-		http.Error(w, "conta não encontrada", http.StatusNotFound)
+	`, accountID, h.WorkspaceID).Scan(&currentProviderSlug, &currentType); err != nil {
+		fail("conta não encontrada", http.StatusNotFound)
 		return
 	}
 	providerSlug := normalizeAccountProviderSlug(currentProviderSlug)
 	if raw := strings.TrimSpace(r.FormValue("provider_slug")); raw != "" {
 		_, resolved, _, providerErr := resolveAccountProviderInput(raw, r.FormValue("provider_custom_name"), color)
 		if providerErr != nil {
-			http.Error(w, providerErr.Error(), http.StatusBadRequest)
+			fail(providerErr.Error(), http.StatusBadRequest)
 			return
 		}
 		providerSlug = resolved
 	}
-	if err := execOne(h.DB, `
+	if currentType == models.AccountTypeInvestment && accType != models.AccountTypeInvestment {
+		// A conversion may remove the display preference, but never the
+		// investment history. Both conditions fail closed as a validation
+		// error instead of the legacy generic 404.
+		var records int
+		if err := h.DB.QueryRow(`
+			SELECT (SELECT COUNT(*) FROM investments WHERE workspace_id = ? AND account_id = ?)
+			     + (SELECT COUNT(*) FROM investment_account_coverage_confirmations WHERE workspace_id = ? AND account_id = ?)
+		`, h.WorkspaceID, accountID, h.WorkspaceID, accountID).Scan(&records); err != nil {
+			fail("não foi possível validar o histórico da conta", http.StatusInternalServerError)
+			return
+		}
+		if records > 0 {
+			fail("esta conta possui aplicações ou confirmações patrimoniais e não pode mudar de tipo", http.StatusUnprocessableEntity)
+			return
+		}
+	}
+	result, err := h.DB.Exec(`
 		UPDATE accounts
-		SET name = ?, type = ?, color = ?, icon = ?, provider_slug = ?, updated_at = unixepoch()
+		SET name = ?, type = ?, color = ?, icon = ?, provider_slug = ?,
+		    investment_valuation_source = CASE WHEN ? = 'INVESTMENT' THEN investment_valuation_source ELSE NULL END,
+		    updated_at = unixepoch()
 		WHERE id = ? AND workspace_id = ? AND type != 'CREDIT_CARD'
-	`, name, accType, color, icon, providerSlug, accountID, h.WorkspaceID); err != nil {
-		http.Error(w, "conta não encontrada", http.StatusNotFound)
+	`, name, accType, color, icon, providerSlug, accType, accountID, h.WorkspaceID)
+	if err != nil {
+		var sqliteErr *sqliteDriver.Error
+		if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_CONSTRAINT {
+			fail("a conta possui histórico de investimento e não pode mudar de tipo", http.StatusUnprocessableEntity)
+			return
+		}
+		fail("não foi possível atualizar a conta", http.StatusInternalServerError)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		fail("não foi possível confirmar a atualização da conta", http.StatusInternalServerError)
+		return
+	}
+	if affected != 1 {
+		fail("conta não encontrada", http.StatusNotFound)
 		return
 	}
 	triggerWorkspaceColorsChanged(w)
-	h.renderAccountRow(w, accountID)
+	if drawer {
+		h.renderConfigSectionWithFlash(w, "contas", "", "Conta atualizada com sucesso.")
+		return
+	}
+	h.renderAccountRow(w, r, accountID)
 }
 
 func (h *ConfiguracoesHandler) HandleCartoesView(w http.ResponseWriter, r *http.Request, accountID string) {
@@ -1473,7 +1558,7 @@ func (h *ConfiguracoesHandler) HandleCartoesReorder(w http.ResponseWriter, r *ht
 
 func (h *ConfiguracoesHandler) renderConfigContasSection(w http.ResponseWriter, r *http.Request, okMsg string) {
 	isHTMX := r.Header.Get("HX-Request") == "true"
-	data, err := h.buildConfigRenderData("contas", "", okMsg, !isHTMX)
+	data, err := h.buildConfigRenderData(r.Context(), "contas", "", okMsg, !isHTMX)
 	if err != nil {
 		log.Printf("build config contas section error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -1495,7 +1580,7 @@ func (h *ConfiguracoesHandler) renderConfigContasSection(w http.ResponseWriter, 
 
 func (h *ConfiguracoesHandler) renderConfigCartoesSection(w http.ResponseWriter, r *http.Request, okMsg string) {
 	isHTMX := r.Header.Get("HX-Request") == "true"
-	data, err := h.buildConfigRenderData("cartoes", "", okMsg, !isHTMX)
+	data, err := h.buildConfigRenderData(r.Context(), "cartoes", "", okMsg, !isHTMX)
 	if err != nil {
 		log.Printf("build config cartoes section error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -1515,7 +1600,8 @@ func (h *ConfiguracoesHandler) renderConfigCartoesSection(w http.ResponseWriter,
 	buf.WriteTo(w)
 }
 
-func (h *ConfiguracoesHandler) renderAccountRow(w http.ResponseWriter, accountID string) {
+func (h *ConfiguracoesHandler) renderAccountRow(w http.ResponseWriter, r *http.Request, accountID string) {
+	ctx := r.Context()
 	var row ConfigAccountRow
 	err := h.DB.QueryRow(`
 		SELECT id, name, type, COALESCE(NULLIF(color, ''), '#6B7280'), COALESCE(NULLIF(icon, ''), ''), COALESCE(NULLIF(provider_slug, ''), 'custom'), current_balance
@@ -1530,6 +1616,9 @@ func (h *ConfiguracoesHandler) renderAccountRow(w http.ResponseWriter, accountID
 	if row.Type == models.AccountTypeInvestment {
 		summary, accounts := queryInvestmentPatrimonyViews(h.DB, h.WorkspaceID, h.UserID)
 		row.InvestmentPatrimony = accountInvestmentPatrimonyView(summary, accounts, row.ID)
+		data := ConfiguracoesData{Contas: []ConfigAccountRow{row}}
+		h.attachConfigAccountEvaluations(ctx, &data)
+		row = data.Contas[0]
 	}
 	row.BalanceInput = centsToInput(row.BalanceCents)
 	row.TypeLabel = models.AccountTypeLabel(row.Type)
@@ -2735,7 +2824,7 @@ func (h *ConfiguracoesHandler) RenderConfigSectionWithFlashStatus(w http.Respons
 
 func (h *ConfiguracoesHandler) renderConfigSectionWithFlashStatus(w http.ResponseWriter, section, errMsg, okMsg string, status int) {
 	section = normalizeConfigSection(section, h.ActorRole)
-	data, err := h.buildConfigRenderData(section, errMsg, okMsg, false)
+	data, err := h.buildConfigRenderData(context.Background(), section, errMsg, okMsg, false)
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
@@ -2780,14 +2869,14 @@ func (h *ConfiguracoesHandler) newConfigData(section, errMsg, okMsg string) Conf
 	}
 }
 
-func (h *ConfiguracoesHandler) buildConfigRenderData(section, errMsg, okMsg string, includeShell bool) (ConfiguracoesData, error) {
+func (h *ConfiguracoesHandler) buildConfigRenderData(ctx context.Context, section, errMsg, okMsg string, includeShell bool) (ConfiguracoesData, error) {
 	data := h.newConfigData(section, errMsg, okMsg)
 	if includeShell {
 		if err := h.loadConfigShellData(&data); err != nil {
 			return data, err
 		}
 	}
-	if err := h.loadConfigSectionData(&data, includeShell); err != nil {
+	if err := h.loadConfigSectionData(ctx, &data, includeShell); err != nil {
 		return data, err
 	}
 	return data, nil
@@ -2827,7 +2916,7 @@ func (h *ConfiguracoesHandler) loadConfigShellData(data *ConfiguracoesData) erro
 	return nil
 }
 
-func (h *ConfiguracoesHandler) loadConfigSectionData(data *ConfiguracoesData, shellLoaded bool) error {
+func (h *ConfiguracoesHandler) loadConfigSectionData(ctx context.Context, data *ConfiguracoesData, shellLoaded bool) error {
 	repo := repository.NewConfigRepository(h.DB)
 
 	switch data.Section {
@@ -2855,6 +2944,7 @@ func (h *ConfiguracoesHandler) loadConfigSectionData(data *ConfiguracoesData, sh
 		}
 		data.ContasArquivadas = archivedRows
 		h.attachConfigInvestmentPatrimony(data)
+		h.attachConfigAccountEvaluations(ctx, data)
 	case "cartoes":
 		rows, err := h.queryCartoes(repo)
 		if err != nil {
@@ -3011,6 +3101,7 @@ func (h *ConfiguracoesHandler) buildConfigData(section, errMsg, okMsg string) (C
 		}
 		data.ContasArquivadas = archivedRows
 		h.attachConfigInvestmentPatrimony(&data)
+		h.attachConfigAccountEvaluations(context.Background(), &data)
 	case "cartoes":
 		rows, err := h.queryCartoes(repo)
 		if err != nil {

@@ -2098,18 +2098,32 @@ func TestBuildFaturaDataMaterializaRecorrenciaAntigaNaFatura(t *testing.T) {
 	defer db.Close()
 
 	seedInvoicePaymentScenario(t, db)
-	now := time.Now().Unix()
+	nowTime := time.Now().UTC()
+	now := nowTime.Unix()
+	target := time.Date(nowTime.Year(), nowTime.Month(), 1, 12, 0, 0, 0, time.UTC)
+	for {
+		closing := time.Date(target.Year(), target.Month()-1, 20, 12, 0, 0, 0, time.UTC)
+		if closing.After(nowTime) {
+			break
+		}
+		target = target.AddDate(0, 1, 0)
+	}
+	reference := target.Format("2006-01")
+	invoiceID := "invoice-" + reference
+	closingDate := time.Date(target.Year(), target.Month()-1, 20, 12, 0, 0, 0, time.UTC)
+	dueDate := time.Date(target.Year(), target.Month(), 10, 12, 0, 0, 0, time.UTC)
+	occurrenceTime := time.Date(target.Year(), target.Month()-1, 5, 12, 0, 0, 0, time.UTC)
 	execTestSQL(t, db, `
 		INSERT INTO invoices (id, account_id, reference, closing_date, due_date, status, created_at)
-		VALUES ('invoice-2026-12', 'card-test', '2026-12', ?, ?, 'OPEN', ?)
-	`, testUnixDate("2026-11-20"), testUnixDate("2026-12-10"), now)
+		VALUES (?, 'card-test', ?, ?, ?, 'OPEN', ?)
+	`, invoiceID, reference, closingDate.Unix(), dueDate.Unix(), now)
 	execTestSQL(t, db, `
 		INSERT INTO recurring_rules (id, workspace_id, user_id, account_id, type, amount, description, start_date, frequency, default_payment_status, active, created_at, updated_at)
 		VALUES ('rule-card-monthly', 'ws-test', 'user-test', 'card-test', 'EXPENSE', 7000, 'Assinatura Cartao', ?, 'MONTHLY', 'PAID', 1, ?, ?)
 	`, testUnixDate("2026-01-05"), now, now)
 
 	for i := 0; i < 2; i++ {
-		data, err := buildFaturaDataForInvoice(db, "ws-test", "invoice-2026-12", "desc")
+		data, err := buildFaturaDataForInvoice(db, "ws-test", invoiceID, "desc")
 		if err != nil {
 			t.Fatalf("buildFaturaDataForInvoice run %d: %v", i+1, err)
 		}
@@ -2117,24 +2131,24 @@ func TestBuildFaturaDataMaterializaRecorrenciaAntigaNaFatura(t *testing.T) {
 			t.Fatalf("run %d transactions = %d, want 1", i+1, len(data.Transactions))
 		}
 	}
-	total, err := sumInvoiceTotal(db, "ws-test", "invoice-2026-12")
+	total, err := sumInvoiceTotal(db, "ws-test", invoiceID)
 	if err != nil {
 		t.Fatalf("sumInvoiceTotal: %v", err)
 	}
 	if total != 7000 {
 		t.Fatalf("invoice total = %d, want 7000", total)
 	}
-	var invoiceID, status, seriesID string
-	occurrence := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC).Unix()
+	var materializedInvoiceID, status, seriesID string
+	occurrence := occurrenceTime.Unix()
 	if err := db.QueryRow(`
 		SELECT invoice_id, status, COALESCE(series_id, '')
 		FROM transactions
 		WHERE recurring_rule_id = 'rule-card-monthly' AND date = ?
-	`, occurrence).Scan(&invoiceID, &status, &seriesID); err != nil {
+	`, occurrence).Scan(&materializedInvoiceID, &status, &seriesID); err != nil {
 		t.Fatalf("materialized recurrence query: %v", err)
 	}
-	if invoiceID != "invoice-2026-12" || status != "paid" {
-		t.Fatalf("materialized invoice/status = %q/%q, want invoice-2026-12/paid", invoiceID, status)
+	if materializedInvoiceID != invoiceID || status != "paid" {
+		t.Fatalf("materialized invoice/status = %q/%q, want %q/paid", materializedInvoiceID, status, invoiceID)
 	}
 	if seriesID != "rule-card-monthly" {
 		t.Fatalf("materialized series_id = %q, want rule-card-monthly", seriesID)

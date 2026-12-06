@@ -51,6 +51,9 @@ tailwindcss export-ignore
 # Workflows privados/dev, se existirem
 .github/workflows/dev-* export-ignore
 
+# CI privada Gitea (nunca exportar)
+.gitea/ export-ignore
+
 # Impeccable design tooling
 .impeccable/ export-ignore
 PRODUCT.md export-ignore

@@ -34,6 +34,11 @@ func cancellation79Snapshot(t *testing.T, db *sql.DB) map[string][]string {
 	rows.Close()
 	out := map[string][]string{}
 	for _, table := range tables {
+		// Schema 84 appends two empty append-only tables; they are validated by
+		// their own migration tests and are not part of the schema-77 snapshot.
+		if table == "investment_account_coverage_confirmations" || table == "investment_valuation_closures" {
+			continue
+		}
 		rows, err := db.Query(`SELECT * FROM "` + table + `"`)
 		if err != nil {
 			t.Fatal(err)
@@ -42,7 +47,18 @@ func cancellation79Snapshot(t *testing.T, db *sql.DB) map[string][]string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out[table] = []string{strings.Join(cols, ",")}
+		// Schema 84 adds accounts.investment_valuation_source without touching
+		// existing rows; the historical snapshot compares the pre-84 columns.
+		keep := make([]int, 0, len(cols))
+		header := make([]string, 0, len(cols))
+		for i, column := range cols {
+			if column == "investment_valuation_source" {
+				continue
+			}
+			keep = append(keep, i)
+			header = append(header, column)
+		}
+		out[table] = []string{strings.Join(header, ",")}
 		for rows.Next() {
 			v := make([]any, len(cols))
 			dest := make([]any, len(cols))
@@ -52,9 +68,9 @@ func cancellation79Snapshot(t *testing.T, db *sql.DB) map[string][]string {
 			if err := rows.Scan(dest...); err != nil {
 				t.Fatal(err)
 			}
-			parts := make([]string, len(v))
-			for i, x := range v {
-				parts[i] = fmt.Sprintf("%T:%#v", x, x)
+			parts := make([]string, len(keep))
+			for i, index := range keep {
+				parts[i] = fmt.Sprintf("%T:%#v", v[index], v[index])
 			}
 			out[table] = append(out[table], strings.Join(parts, "|"))
 		}
@@ -138,8 +154,19 @@ func TestMigration79AdditiveUpgradeFreshAndReopen(t *testing.T) {
 			if schemaObjectExists(t, p.DB, "table", "investment_adoption_admissions") || countQueryRows(t, p.DB, `SELECT count(*) FROM pragma_table_info('transactions') WHERE name='admission_occurrence_key'`) != 0 {
 				t.Fatal("startup incorporated experimental admission")
 			}
-			if existing && (!reflect.DeepEqual(before, cancellation79Snapshot(t, p.DB)) || identity != cancellation79TableIdentity(t, p.DB)) {
-				t.Fatal("migration changed existing rows or rebuilt transactions")
+			if existing {
+				after := cancellation79Snapshot(t, p.DB)
+				if !reflect.DeepEqual(before, after) {
+					for table := range before {
+						if !reflect.DeepEqual(before[table], after[table]) {
+							t.Fatalf("migration changed %s: before=%v after=%v", table, before[table], after[table])
+						}
+					}
+					t.Fatal("migration changed existing rows")
+				}
+				if identity != cancellation79TableIdentity(t, p.DB) {
+					t.Fatalf("migration rebuilt transactions: before=%s after=%s", identity, cancellation79TableIdentity(t, p.DB))
+				}
 			}
 			if err := sqlite79Integrity(p.DB); err != nil {
 				t.Fatal(err)

@@ -7,18 +7,21 @@
 # Documentacao interna (DEV-only)
 .docs/
 
-# Dados e persistencia (NUNCA entram na imagem)
-data/
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
-*.sqlite
-*.sqlite3
+# CI privada Gitea (DEV-only)
+.gitea/
 
-# Backups e uploads
-backups/
-uploads/
+# Dados e persistencia (NUNCA entram na imagem, em qualquer nivel)
+**/data/
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+
+# Backups e uploads (inclusive dados sinteticos de cmd/server/data)
+**/backups/
+**/uploads/
 tmp/
 storage/
 

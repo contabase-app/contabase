@@ -112,6 +112,10 @@
                 </div>
             </div>
 
+            {{if and .IsEdit (eq .StatusInicial "pending") (not .ReturnInvoiceID)}}
+            <input type="hidden" id="editPaymentDate" data-payment-timezone="{{.PaymentTimezone}}">
+            {{end}}
+
             <div id="paymentScheduleNotice" class="sheet-notice sheet-notice--accent hidden items-start gap-3 text-left" role="status" aria-live="polite">
                 <i data-lucide="calendar-clock" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"></i>
                 <p class="leading-relaxed">
@@ -123,7 +127,7 @@
             {{if .IsBusiness}}
             <section class="sheet-card sheet-business" aria-label="Dados empresariais do lançamento">
                 <div id="dueDateSection" class="sheet-field {{if ne .StatusInicial "pending"}}hidden{{end}}" aria-hidden="{{if eq .StatusInicial "pending"}}false{{else}}true{{end}}">
-                    <label for="dueDateInput" class="sheet-field-label">Data de vencimento</label>
+                    <label for="dueDateInput" id="dueDateInputLabel" class="sheet-field-label">Data de vencimento</label>
                     <input id="dueDateInput" type="date" name="due_date" value="{{.DueDatePreenchida}}" data-onclick-el="showPicker" class="sheet-control">
                 </div>
                 <div class="sheet-field">

@@ -57,16 +57,18 @@ func TestInvestimentosI23AdjustedVariationRenderingReadOnly(t *testing.T) {
 			rr := h.request(t, "GET", "/investimentos/"+ids[tc.name], h.admin, nil, false, false)
 			requireInvestimentosStatus(t, rr, 200)
 			body := html.UnescapeString(rr.Body.String())
-			start := strings.Index(body, `<section id="investment-adjusted-variation"`)
+			// A variação ajustada agora é um bloco dentro da evolução, e não
+			// mais uma seção própria: o recorte acompanha o bloco consolidado.
+			start := strings.Index(body, `<div class="investment-evolution-variation" id="investment-adjusted-variation"`)
 			if start < 0 {
 				t.Fatal("adjusted variation section missing")
 			}
-			end := strings.Index(body[start:], "</section>")
+			end := strings.Index(body[start:], "</div>")
 			if end < 0 {
 				t.Fatal("adjusted variation section not closed")
 			}
 			section := body[start : start+end]
-			for _, want := range []string{tc.value, "Variação ajustada pelas operações registradas", "Considera as posições informadas, compras e retiradas registradas no período. Não representa rentabilidade líquida."} {
+			for _, want := range []string{tc.value, "Variação ajustada pelas operações registradas", "Considera as posições, os aportes e os resgates registrados no período."} {
 				if !strings.Contains(section, want) {
 					t.Fatalf("variation missing %q: %s", want, section)
 				}

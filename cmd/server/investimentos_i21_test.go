@@ -111,7 +111,7 @@ func TestInvestimentosI21DetailHistoryStaleConsolidationAndClosure(t *testing.T)
 	rr := h.request(t, "GET", "/investimentos/"+id+"?purchased=1", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
 	body := html.UnescapeString(rr.Body.String())
-	for _, want := range []string{"Reaplicação registrada com sucesso.", "Total de compras realizadas", "R$ 3.000,00", "2 compras", "Última posição conhecida", "R$ 1.100,00", "Desatualizada em relação às compras", "A posição é anterior à última compra", "Compras e reaplicações", "Inicial", "Reaplicação", "Corretora B", "NC-123", "01/03/2026", "Histórico e evolução das posições"} {
+	for _, want := range []string{"Aporte registrado com sucesso.", "Capital aplicado", "R$ 3.000,00", "2 compras", "Último valor informado", "R$ 1.100,00", "Valor ajustado pelas operações registradas", "R$ 3.100,00", "Compras e aportes", "Inicial", "Aporte", "Corretora B", "NC-123", "01/03/2026", "Evolução do investimento"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("detail missing %q", want)
 		}
@@ -127,15 +127,22 @@ func TestInvestimentosI21DetailHistoryStaleConsolidationAndClosure(t *testing.T)
 	}
 	list := h.request(t, "GET", "/investimentos", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, list, 200)
-	if !strings.Contains(list.Body.String(), "R$ 1.200,00") || !strings.Contains(list.Body.String(), "fora da soma") || strings.Contains(list.Body.String(), "R$ 2.300,00") {
+	if !strings.Contains(list.Body.String(), "R$ 1.200,00") || !strings.Contains(list.Body.String(), "R$ 3.100,00") || strings.Contains(list.Body.String(), "R$ 2.300,00") {
 		t.Fatal("stale position included in current consolidation")
 	}
-	// A fresh manual position restores an interpretable difference, never a return percentage.
-	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/valuations", h.admin, url.Values{"valuation_date": {"2026-03-02"}, "amount": {"3100,00"}}, true, false), 303)
+	// A fresh manual position restores an interpretable difference, with a comparable capital basis.
+	var retroactivePurchase string
+	if err := h.db.QueryRow(`SELECT id FROM investment_purchases WHERE workspace_id='workspace-rbac' AND investment_id=? AND is_initial=0`, id).Scan(&retroactivePurchase); err != nil {
+		t.Fatal(err)
+	}
+	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/valuations", h.admin, url.Values{
+		"valuation_date": {"2026-03-02"}, "amount": {"3100,00"},
+		"decision": {"PURCHASE|" + retroactivePurchase + "|true"},
+	}, true, false), 303)
 	rr = h.request(t, "GET", "/investimentos/"+id, h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
 	body = html.UnescapeString(rr.Body.String())
-	if !strings.Contains(body, "+ R$ 100,00") || strings.Contains(body, "Desatualizada em relação às compras") || strings.Contains(body, "3,33%") {
+	if !strings.Contains(body, "+ R$ 100,00") || !strings.Contains(body, "+3,33%") {
 		t.Fatal("fresh difference incorrect after decoding HTML entities")
 	}
 	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/resgatar", h.admin, url.Values{"redeemed_date": {"2026-04-01"}, "final_amount": {"3100,00"}}, true, false), 303)

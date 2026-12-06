@@ -18,7 +18,7 @@ Os detalhes completos ficam nos guias específicos:
 - [Configuração](configuracao.md)
 - [Atualização](atualizacao.md)
 
-O comportamento de Investimentos na versão pública documentada está no [guia do módulo](investimentos.md): instalações novas pelos instaladores oficiais nascem com a flag desativada; atualizações preservam o valor existente. Instale sempre uma tag já distribuída; o checkout local não substitui os gates de publicação.
+O comportamento de Investimentos na versão pública documentada está no [guia do módulo](investimentos.md): instalações novas pelos instaladores oficiais nascem com a flag desativada; atualizações preservam o valor existente. Instale sempre uma versão publicada; o checkout local não substitui uma release distribuída.
 
 ## Qual opção devo escolher?
 
@@ -38,7 +38,7 @@ Se você não sabe qual escolher:
 
 ## 1. Use a entrada Beta do Bootstrap
 
-Stable permanece indisponível. A entrada `/install.sh` é exclusiva de Stable; para Beta, use `/beta/install.sh`. O Bootstrap novo exige Linux, Python 3.9+, dependências já instaladas e admissão homologada por versão/método/arquitetura. Sem catálogo válido, encerra sem instalar. Docker tem despacho implementado; Release Bootstrap aguarda seu gate independente e Source Bootstrap permanece bloqueado.
+Stable permanece indisponível. A entrada `/install.sh` é exclusiva de Stable; para Beta, use `/beta/install.sh`. O Bootstrap novo exige Linux, Python 3.9+, dependências já instaladas e admissão por versão/método/arquitetura. Sem catálogo válido, encerra sem instalar. Docker está disponível pelo Bootstrap; Release e Source permanecem indisponíveis por essa entrada nesta versão.
 
 A central [de instalação](https://contabase.pages.dev/setup/) separa esse fluxo dos helpers legados da tag e do Compose manual. O comando Beta é:
 
@@ -62,10 +62,10 @@ Use sempre uma versão publicada no GitHub Releases.
 
 ## 2. Use o menu dos scripts de uma tag (fluxo legado)
 
-As etapas seguintes descrevem `scripts/install.sh` de um checkout completo, não o menu do Bootstrap. O exemplo da Beta 10 só deve ser executado após confirmar a tag e os artefatos publicados para o método escolhido, sem alterar instalações existentes:
+As etapas seguintes descrevem `scripts/install.sh` de um checkout completo, não o menu do Bootstrap. O exemplo da Beta 11 deve ser executado somente com a versão e os artefatos disponíveis para o método escolhido, sem alterar instalações existentes:
 
 ```bash
-export CONTABASE_VERSION=v1.0.0-beta.10
+export CONTABASE_VERSION=v1.0.0-beta.11
 git clone --branch "$CONTABASE_VERSION" --depth 1 https://github.com/contabase-app/contabase.git contabase
 cd contabase
 chmod +x scripts/install.sh

@@ -11,8 +11,18 @@ permissions:
 
 jobs:
   close-pr:
+    # GitHub-only. Gitea also reads .github/workflows; the guard requires both
+    # GitHub.com and the public repository identity.
+    if: github.server_url == 'https://github.com' && github.repository == 'contabase-app/contabase'
     runs-on: ubuntu-latest
     steps:
+      - name: Verify GitHub platform
+        run: |
+          if [ "${GITHUB_SERVER_URL:-}" != "https://github.com" ] || [ "${GITHUB_REPOSITORY:-}" != "contabase-app/contabase" ]; then
+            echo "::error::GitHub-only workflow refused on ${GITHUB_SERVER_URL:-unknown}/${GITHUB_REPOSITORY:-unknown}"
+            exit 1
+          fi
+
       - name: Comentar no PR e Fechar
         uses: actions/github-script@v7
         with:

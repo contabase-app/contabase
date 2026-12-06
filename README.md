@@ -6,7 +6,7 @@
     </picture>
   </h1>
   <p>Gerenciador financeiro self-hosted, privado e de código aberto.</p>
-  <p><strong>v1.0.0-beta.10</strong></p>
+  <p><strong>v1.0.0-beta.11</strong></p>
   <p>
     <a href="https://contabase.pages.dev/"><strong>Acessar a Página Oficial</strong></a><br>
     <a href="https://contabase.pages.dev/setup/"><strong>Guia Completo de Instalação</strong></a>
@@ -30,7 +30,7 @@ Não é SaaS, não possui telemetria e não envia seus dados financeiros para te
 
 ## Instalação
 
-Acesse o [Guia Completo de Instalação](https://contabase.pages.dev/setup/) para escolher o método e a versão distribuída. Antes de executar comandos para a Beta 10, confirme a disponibilidade da tag, da Release e dos artefatos exigidos pelo método; a documentação da versão não comprova sua publicação.
+Acesse o [Guia Completo de Instalação](https://contabase.pages.dev/setup/) para escolher o método e a versão distribuída. Antes de executar comandos, confirme a disponibilidade da versão e dos artefatos exigidos pelo método escolhido.
 
 Os guias técnicos locais detalham [instalação](docs/instalacao.md), [Docker](docs/instalacao-docker.md), [LXC/VPS](docs/instalacao-lxc-vps.md), [atualização](docs/atualizacao.md) e [primeiros passos](docs/primeiros-passos.md).
 
@@ -45,7 +45,8 @@ Os guias técnicos locais detalham [instalação](docs/instalacao.md), [Docker](
 - [Segurança](SECURITY.md)
 - [Privacidade](PRIVACY.md)
 - [Termos de uso](TERMS.md)
-- [ContaBase v1.0.0-beta.10](docs/releases/v1.0.0-beta.10.md)
+- [ContaBase v1.0.0-beta.11](docs/releases/v1.0.0-beta.11.md)
+- [Beta 10 publicada — v1.0.0-beta.10](docs/releases/v1.0.0-beta.10.md)
 - [Beta 9 publicada — v1.0.0-beta.9](docs/releases/v1.0.0-beta.9.md)
 - [Beta anterior — v1.0.0-beta.8](docs/releases/v1.0.0-beta.8.md)
 - [Histórico da Beta 7 — v1.0.0-beta.7](docs/releases/v1.0.0-beta.7.md)
@@ -57,13 +58,17 @@ Os guias técnicos locais detalham [instalação](docs/instalacao.md), [Docker](
 - [Histórico da beta.2](docs/releases/v1.0.0-beta.2.md)
 - [Histórico da primeira beta](docs/releases/v0.1.0-beta.1.md)
 
-## Novidades da Beta 10
+## Novidades da Beta 11
 
-A Beta 10 corrige a falha de permissões da distribuição binária que afetava a atualização sob umask restritivo. O instalador e o updater Release normalizam a árvore do bundle em staging e comprovam com `runuser` que o usuário systemd não-root consegue acessar `VERSION`, assets, templates e o binário antes de parar o serviço ou substituir o runtime. Symlinks são rejeitados, o bundle anterior permanece intacto em falha, o staging é removido pelo trap e o estado só é publicado após healthcheck.
+A Beta 11 integra o patrimônio das contas de investimento ao Dashboard e ao módulo de Investimentos sem transformar posições em receita, despesa ou movimentação de saldo. O Dashboard passa a usar uma única avaliação efetiva por conta, com fonte identificada e fallback explícito quando a cobertura não permite usar a posição patrimonial. A carteira ganha indicadores consolidados, distribuição por conta e por tipo, filtros, agrupamentos e ações rápidas, além do acabamento visual e responsivo.
 
-A versão não altera regra financeira, schema, autenticação, RBAC, workspace ou interface. O schema permanece 83: atualizações da Beta 8 ou Beta 9 não executam migration; atualizações da Beta 7 aplicam a migration 83 uma vez, com backup pré-migration verificável. A Beta 10 é uma candidata em preparação e ainda não foi publicada nem homologada.
+A migration 84 adiciona a preferência de avaliação por conta, as confirmações de cobertura patrimonial e os fechamentos append-only de posição. Os tipos de investimento existentes — predefinidos, personalizados e legados — são preservados integralmente e continuam disponíveis para filtros, agrupamentos, gráficos e reclassificação manual, sem alterar saldos, aportes, resgates ou posições. Faça backup antes de atualizar; a versão não possui down migration.
 
-Consulte as [notas da Beta 10](docs/releases/v1.0.0-beta.10.md).
+Consulte as [notas da Beta 11](docs/releases/v1.0.0-beta.11.md).
+
+## Beta 10 publicada
+
+A Beta 10 corrigiu a falha de permissões da distribuição binária que afetava a atualização sob umask restritivo. O instalador e o updater Release passaram a normalizar a árvore do bundle em staging e a comprovar com `runuser` que o usuário systemd não-root consegue acessar `VERSION`, assets, templates e o binário antes de parar o serviço ou substituir o runtime. Consulte as [notas da Beta 10](docs/releases/v1.0.0-beta.10.md).
 
 ## Beta 9 publicada
 
@@ -95,7 +100,7 @@ A Beta pública não é uma versão stable. Ainda não existe release stable pú
 - A primeira beta permanece disponível apenas como histórico.
 - Os instaladores guiados (Docker e LXC/VPS) geram secrets fortes automaticamente e os updaters preservam configuração, banco, uploads e backups. O token de setup é one-time e não é exigido em updates depois do primeiro administrador.
 - O fuso financeiro usado por datas civis pode ser definido com `CONTABASE_TIMEZONE`; no Brasil, normalmente o padrão `America/Sao_Paulo` já basta.
-- A imagem Docker no GHCR e os artifacts da nova beta devem ser validados antes de atualizar o canal público.
+- A imagem Docker no GHCR e os artifacts do método escolhido devem ser validados antes de atualizar uma instalação.
 - O operador é responsável por backup, restore, HTTPS, proxy, domínio e segredos.
 
 Antes de usar dados importantes:

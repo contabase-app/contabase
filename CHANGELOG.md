@@ -11,6 +11,90 @@ Este arquivo organiza as mudanças por versão e por tipo:
 * **Segurança**: mudanças relacionadas à segurança.
 * **Limitações conhecidas**: pontos ainda não resolvidos nesta versão.
 
+## [v1.0.0-beta.11] — integração patrimonial de investimentos e schema 84
+
+### Adicionado
+- **Preferência de avaliação por conta:** contas `INVESTMENT` usam `PATRIMONY` por padrão e aceitam `FINANCIAL` como escolha explícita. A preferência é persistida em `accounts.investment_valuation_source` e pode ser revista na conta.
+- **Conferência dos investimentos:** confirmação append-only com evidência canônica, token SHA-256, data efetiva e autoria; a revogação também é registrada como nova versão.
+- **Fechamentos de posição append-only:** `investment_valuation_closures` registra a decisão de cada operação, a posição selada e o token de operações, sem atualizar ou apagar versões anteriores.
+- **Avaliação derivada:** o valor atualizado dos investimentos considera aportes elegíveis, estornos, resgates conciliados e operações já incorporadas, com cutoff civil e sem criar lançamentos financeiros.
+- **Painel patrimonial em Investimentos:** capital aplicado, valorização nominal e percentual quando comparáveis, conferência, fonte efetiva e motivo de fallback.
+- **Carteira consolidada:** indicadores, distribuição por conta e por tipo com rosca, filtros por busca, conta, tipo e status, agrupamentos por tipo, conta ou sem grupos, ordenação e ações rápidas.
+- **Dashboard sem limitador de contas:** a lista de contas elegíveis deixa de ser truncada; não há expansão, paginação ou botão “Ver todas” nessa lista.
+- **Tipos predefinidos e personalizados no cadastro e na edição:** o seletor oferece os tipos comuns e a opção “Outro tipo (personalizado)”, mantendo o texto original dos tipos já registrados. Um tipo predefinido correspondente é selecionado; um tipo legado ou personalizado abre a opção personalizada com o texto atual.
+- **Reconhecimento de posições legadas:** posições manuais importadas da Beta 10 sem fechamento de operações são utilizadas pela leitura quando a avaliação é comprovável, sem fabricar evidências. Operações anteriores já representadas são automáticas, aportes posteriores ajustam o valor e resgates sem redução C2A continuam indisponíveis.
+- **Avaliação por conta nas configurações e em Investimentos:** a edição de uma conta `INVESTMENT` e a central “Revisar contas de investimento” compartilham a mesma preferência, mostram fonte efetiva, patrimônio conhecido, conferência e pendências, e oferecem o caminho de confirmação por conta.
+- **Feedback de preferência versus conferência:** salvar “valor atualizado dos investimentos” não confirma conferência; a interface informa quando o Dashboard continua no saldo registrado na conta por pendências reais e lista essas pendências com acesso às aplicações da conta.
+- **Migration 84 (`investment_patrimony_integration`):** adiciona a coluna de preferência e as duas famílias de evidência com triggers de imutabilidade e validação.
+
+### Alterado
+- **Dashboard e Investimentos com a mesma fonte:** as duas telas usam o resolvedor de avaliação efetiva por conta; o Dashboard identifica `valor atualizado dos investimentos` ou `saldo registrado na conta` e explica o fallback.
+- **Nomenclatura de resgates:** os fluxos e textos de retirada passam a usar “resgate” de forma consistente, sem alterar os contratos de dados.
+- **Formulário de investimento:** a ordem dos campos, as superfícies de seleção, os detalhes complementares e o comportamento responsivo foram refinados; a edição reutiliza o seletor de tipo e preserva o texto original de tipos personalizados e legados.
+- **Formulário de posição:** a confirmação de operações só é exibida para mesma data ou operações retroativas registradas depois da observação. A aplicação inicial e aportes anteriores já registrados são automáticos; aportes posteriores seguem o ajuste normal. A seção fica oculta quando não há decisão necessária e nenhuma opção é pré-selecionada.
+- **Indicadores da carteira:** a ordem passa a ser Patrimônio investido, Valorização, Valor no Dashboard e Capital aplicado; o patrimônio recebe o maior destaque e o total traz “Valor utilizado no Dashboard”.
+- **Novo aporte padronizado:** o formulário reutiliza superfícies de origem, ajuda monetária curta, organização em etapas e seletor de tipos do cadastro; condições específicas da compra ficam em detalhes complementares.
+- **Aviso de avaliação pendente:** a página de Investimentos sinaliza contas com aplicações e preferência pelo valor atualizado que ainda usam saldo registrado na conta, com ação “Revisar contas”; escolha explícita por saldo registrado na conta não gera aviso.
+- **Tabela e distribuição da carteira:** alinhamento de valores, indicação de indisponibilidade, base de cálculo da rosca, agrupamentos e alvos de toque no mobile foram padronizados.
+- **Nomes de tipos reconhecidos:** abreviações como `CDB`, `LCI`, `LCA`, `LC`, `RDB`, `CRI`, `CRA`, `ETF` e `FII` são normalizadas para exibição e filtro, sem alterar o valor gravado.
+
+- **Configurações de Contas compactas:** a listagem usa linhas com indicador patrimonial discreto, criação e edição em drawer lateral, ações secundárias em menu contextual e arquivadas recolhíveis. A configuração avançada permanece na edição da conta.
+- **Revisão de contas progressiva:** contas regularizadas mostram apenas o valor utilizado no Dashboard, o estado patrimonial e Configurar; contas em revisão mostram a pendência e um caminho direto para o registro responsável. Conferência e desfazer conferência aparecem somente quando aplicáveis.
+- **Resumo sem indicador redundante:** quando o patrimônio investido e o valor no Dashboard coincidem e as contas estão regularizadas, o resumo exibe “Valor atualizado no Dashboard” junto ao patrimônio e oculta o indicador duplicado. A distribuição identifica a base de cada visão.
+
+- **Linguagem de investimentos padronizada:** a interface passa a usar Atualizar valor, Data de referência, Valor atual, Valor do investimento, Tipo de resgate, Data do resgate, Aplicações que serão resgatadas, Capital resgatado, Tributação, Nota de negociação, Detalhes deste aporte e Saldo a conferir.
+- **Resgate simplificado:** o formulário separa tipo, data, valor recebido, aplicações, capital resgatado opcional e observações. Com uma única aplicação selecionada, o valor recebido total é usado automaticamente; com várias, a distribuição é explícita e validada. Resgate total encerra apenas as aplicações selecionadas.
+- **Listagem por grupos:** cada tipo ou conta forma um bloco recolhível com quantidade, patrimônio, valorização monetária e percentual e participação na carteira. Os subtotais indicam se representam a carteira inteira ou apenas o que está exibido.
+- **Composição do patrimônio:** as duas barras independentes foram substituídas por uma composição única de capital aplicado e valorização, com tratamento próprio para perdas e indisponibilidade. A participação da valorização no patrimônio é distinta da valorização percentual sobre o capital.
+- **Valorização por tipo:** gráfico compacto de barras horizontais com referência zero, escala comum e percentual agregado sobre o capital comparável, sem média simples.
+- **Resumo com datas de referência:** o resumo mostra a data ou o intervalo das posições, redistribui as larguras quando há três indicadores e não sugere atualização em tempo real.
+- **Revisão de contas refinada:** contas conferidas mostram um único valor e o estado Investimentos conferidos; quando nenhuma precisa de revisão, a mensagem é “Todas as contas de investimento estão conferidas.” A configuração avançada permanece recolhida.
+- **Dashboard com comunicação mais precisa:** percentuais da composição usam a mesma precisão, as linhas de investimento usam identificação compacta da fonte e o texto esclarece que o Saldo total inclui contas e investimentos, não apenas dinheiro disponível.
+- **Acabamento visual de Investimentos consolidado:** a listagem da carteira adota a linguagem premium definitiva, com identificação de instituição e conta por aplicação e testes de contrato alinhados ao layout.
+- **Investimentos responsivos no mobile:** o resumo mantém o patrimônio em largura integral, valorização e capital aplicado lado a lado quando há espaço e “Valor no Dashboard” em linha própria; o gráfico fica centralizado com o total na rosca e a legenda vira lista, com filtros, grupos e registros adaptados ao toque.
+- **Página de detalhes modernizada:** o nome da aplicação ganha destaque, o resumo financeiro prioriza o valor atual e mantém valorização e capital aplicado subordinados, com data de referência e composição no rodapé.
+- **Evolução, aportes e resgates:** histórico e variação ajustada ficam consolidados em uma única superfície; compras, aportes e resgates usam linhas expansíveis com data, valor, situação e todos os metadados originais; zero e uma posição têm estados compactos.
+- **Ações contextuais no detalhe:** Atualizar valor permanece como ação principal, Novo aporte e Registrar resgate como secundárias, e um menu contextual reúne Editar dados, Finalizar acompanhamento e cancelamentos. Justificativas de indisponibilidade ficam visíveis por teclado e toque; o menu fecha ao abrir formulários e o foco retorna ao gatilho.
+- **Privacidade no detalhe:** o modo global também mascara valores do resumo, do histórico, dos aportes, dos resgates e dos blocos expansíveis.
+- **Metas com resumo e cartões modernizados:** o resumo apresenta “Gastos nas metas”, “Disponível nas metas” e “Limite total” em faixa alinhada quando as coberturas não se sobrepõem, com decaimento automático para o resumo simples em caso de sobreposição; os cartões exibem “Disponível neste mês”, barra de “Limite utilizado” com percentual à direita e rodapé Utilizado/Limite mensal, sem a redundância “Limite mensal” sob o nome.
+- **Percentual de utilização padronizado entre Metas e Dashboard:** os percentuais exibidos são arredondados ao inteiro mais próximo por um helper compartilhado (ex.: R$ 462,50 de R$ 1.800,00 mostra 26% nas duas telas), com a base de Tone/status preservada sobre o valor exato truncado, os limiares de cor intactos e o real acima de 100% visível no texto com a barra saturada.
+
+### Corrigido
+- **Renderização do detalhe de Investimentos:** a página deixou de interromper a renderização quando havia posições registradas; o template não usa mais a função `index` sobre a lista de posições e os estados de zero, uma e múltiplas posições voltam a ser exibidos.
+- **Estorno de compra posterior à posição:** o estorno não reduz o patrimônio duas vezes; compra e estorno formam um par de efeito zero na avaliação.
+- **Recibo C2A e conferência:** um recibo de transferência C2A legítimo não invalida a conferência; valor, tipo, status, efeito, contas e workspace são validados contra a aplicação registrada.
+- **Settlement C2A parcial:** a evidência do fechamento passa a ser atualizada na mesma transação, em versão append-only, sem alterar a posição selada.
+- **Aplicações encerradas na conferência:** aplicações legadas integralmente resgatadas ou arquivadas sem patrimônio remanescente deixam de bloquear a conferência das demais aplicações da conta. O reconhecimento exige lote `RESGATADA`, data de encerramento, última posição na data do encerramento e resgate com alocações que representam o valor recebido; igualdade isolada entre posição e resgate não é prova suficiente. Posição remanescente, compra posterior à última posição ou informação insuficiente continua exigindo regularização. Nenhum encerramento, settlement ou movimentação é fabricado.
+- **Posições da Beta 10 sem fechamento:** a ausência de `investment_valuation_closures` deixou de invalidar indiscriminadamente todas as posições importadas. Posições com operações apenas anteriores à data são reconhecidas; operações na mesma data ou retroativas continuam exigindo decisão explícita.
+- **Aplicações canceladas:** lotes cancelados não compõem patrimônio ativo, capital ativo ou contadores.
+- **Regularização da conferência:** estornos e cancelamentos históricos não bloqueiam permanentemente uma nova confirmação; eventos posteriores relevantes continuam invalidando a conferência vigente.
+- **Arredondamento de percentual negativo:** o cálculo é simétrico e usa meia-unidade afastada do zero (`-8,00%`, não `-7,99%`).
+- **Validação temporal de resgates:** resgate retroativo anterior a uma posição válida passada é rejeitado; posição futura legada é ignorada e preservada.
+- **Formulário de posição:** exige decisão explícita para operações ambíguas, rejeita token de operações concorrente e grava `UNDECIDED` quando o JavaScript está desligado, sem inclusão silenciosa.
+- **Testes de calendário independentes:** as correções de estabilidade de datas foram preservadas sem reintroduzir o redesign cancelado do Dashboard.
+- **Importação de backups antigos em conexões lentas:** a rota administrativa de importação passou a estender os prazos de leitura e de resposta para 15 minutos por requisição, acima dos timeouts globais de 60 s e 120 s, e o middleware de auditoria passou a expor o `ResponseController` ao handler. Backups de schema 83 (Beta 10, Beta 9 e Beta 8) e 84 são aceitos; versões futuras, arquivos corrompidos e uploads interrompidos continuam rejeitados sem alterar o banco atual. O limite de 50 MiB, o modo legado explícito e a confirmação de sucesso somente após o restore permanecem.
+- **Dupla contagem no gasto consolidado de Metas:** quando existem metas simultâneas em categoria pai e filha, o lançamento da interseção era somado duas vezes pelo resumo consolidado. O gasto passou a ser apurado pela união das coberturas (categoria limitada e filhas diretas), contando cada lançamento elegível uma única vez; despesas distintas com valores iguais continuam somadas separadamente, e os cartões individuais preservam o consumo próprio de cada meta.
+- **Pagamentos de fatura na apuração de Metas:** os lançamentos de pagamento e estorno de pagamento de fatura deixam de entrar no gasto de limites, no consolidado e no histórico da meta, adotando a mesma regra de competência do Dashboard e evitando contar duas vezes a mesma despesa (compra no cartão e quitação da fatura).
+- **Divergência de percentual entre Metas e Dashboard:** os percentuais exibidos para o mesmo consumo eram diferentes (25% e 26% para R$ 462,50 de R$ 1.800,00); com o helper compartilhado, as duas telas apresentam o mesmo número sem alterar os critérios de cor.
+- **Confirmação de pagamento na edição de lançamentos:** marcar um lançamento pendente como pago na edição passou a registrar a data em que o pagamento aconteceu, em vez de regravar a competência com a data do dia. A confirmação aceita pagamento imediato (hoje), retroativo ou futuro — a data futura agenda a confirmação automática, sem antecipar o efeito no saldo. A data de vencimento e a competência originais são preservadas, o saldo é movimentado uma única vez na data escolhida e lançamentos pagos ou agendados reabertos não sofrem alterações automáticas. A interface reutiliza um único campo de data com rótulo dinâmico (vencimento → pagamento), preenchido automaticamente com a data civil atual e editável; em séries e parcelamentos, o pagamento aplica-se apenas à ocorrência escolhida, e a confirmação rápida pela listagem permanece inalterada.
+
+### Compatibilidade
+- **Schema 84:** a migration 84 é aplicada uma vez em bancos no schema 83, de forma transacional, com backup pré-migration verificável.
+- **Beta 10, Beta 9 e Beta 8 (schema 83) → Beta 11:** somente a migration 84 é aplicada.
+- **Beta 7 (schema 82) → Beta 11:** as migrations 83 e 84 são aplicadas uma vez.
+- **Tipos preservados:** a migration 84 não reescreve `investments.kind`; tipos predefinidos, personalizados e legados permanecem com o texto original e continuam disponíveis em filtros, agrupamentos e gráficos. A reclassificação manual é permitida e não altera saldos, aportes, resgates ou posições.
+- **Posições e conferência após a importação:** posições manuais da Beta 10 sem fechamento permanecem visíveis e utilizáveis quando não há ambiguidade. A conferência da conta continua sendo uma confirmação separada; a posição individual e a distribuição por tipo não dependem dela, e o Dashboard não soma saldo registrado na conta com patrimônio.
+- **Sem efeito financeiro retroativo:** `accounts.current_balance`, lançamentos, faturas, pagamentos, recorrências, projeções e fluxo de caixa não são reescritos; o valor atualizado dos investimentos é uma leitura, não uma movimentação.
+- **Isolamento preservado:** todas as consultas e escritas novas são escopadas por `workspace_id`; autenticação, RBAC, sessões, CSRF e separação Personal/Business não foram alterados.
+
+### Limitações conhecidas
+- A migration 84 não possui down migration; o rollback exige restore do snapshot anterior à migration e descarta as gravações posteriores.
+- A evolução patrimonial de 30 dias permanece indisponível quando a fonte histórica não é comprovável; contas financeiras mantêm a série atual.
+- Resgates sem C2A aplicado permanecem em fallback `FINANCIAL` identificado.
+- O fluxo C2A completo é coberto por testes automatizados; não há cenário C2A interativo incluído nesta versão.
+- Testes manuais com leitor de tela, Safari/WebKit e HTMX interativo permanecem pendentes.
+- A pendência herdada da Beta 7 sobre recorrências legadas permanece aberta.
+
 ## [v1.0.0-beta.10] — permissões do bundle e preflight antes da troca de runtime
 
 ### Adicionado
@@ -31,7 +115,7 @@ Este arquivo organiza as mudanças por versão e por tipo:
 - Instalações em schema 83 (Beta 8 e Beta 9) atualizam sem etapa de banco.
 - Instalações em schema 82 (Beta 7) aplicam a migration 83 uma vez, com backup pré-migration verificável.
 - Nenhuma alteração em cálculo financeiro, autenticação da aplicação, RBAC, workspace, faturas, pagamentos, recorrências ou Investimentos.
-- A Beta 9 pública permanece imutável. A Beta 10 é candidata em preparação nesta entrada; esta seção não comprova publicação nem homologação.
+- A Beta 9 pública permanece imutável. A Beta 10 foi publicada como prerelease; consulte a nota da versão para o contrato completo.
 
 ### Limitações conhecidas
 - A migration 83 continua sem down migration; o rollback exige restore do snapshot pré-migration.
@@ -859,7 +943,7 @@ Este arquivo organiza as mudanças por versão e por tipo:
 - **Metas:** `data-active-tab` adicionado ao container `#metas-conceito-tabs` para detecção da aba ativa pelo FAB após trocas HTMX.
 - **Metas:** `renderMetasMutationOOB` atualizado para `metas-conceito-tabs`, garantindo que aporte/resgate atualizem a UI corretamente.
 - **Metas:** `fab-controller.js` lê `data-active-tab` de `#metas-conceito-tabs` (fallback para `#metas-conteudo`).
-- **Faturas (Pendente de Correção Funcional via GPT 5.5):** Implementada a estrutura visual inicial, incluindo ícones de categoria removidos dos registros de fatura, agrupadores de dia com gradiente, card de item abrindo edição ao clicar no corpo, botão "mover para próxima fatura" ("→") e suporte a contêineres OOB (`#invoice-summary` e `#invoice-transactions`). *Nota: Esta funcionalidade apresenta regressões conhecidas no comportamento dinâmico (exclusão/movimentação não remove visualmente itens sem F5, ordenação ancorada para baixo) e está bloqueada aguardando correção via GPT 5.5.*
+- **Faturas (Pendente de Correção Funcional):** Implementada a estrutura visual inicial, incluindo ícones de categoria removidos dos registros de fatura, agrupadores de dia com gradiente, card de item abrindo edição ao clicar no corpo, botão "mover para próxima fatura" ("→") e suporte a contêineres OOB (`#invoice-summary` e `#invoice-transactions`). *Nota: Esta funcionalidade apresenta regressões conhecidas no comportamento dinâmico (exclusão/movimentação não remove visualmente itens sem F5, ordenação ancorada para baixo) e está bloqueada aguardando correção.*
 - **Faturas:** Duplicação do bloco `invoice-summary` corrigida em `templates/pages/faturas.html` — versão nova/completa extraída para `{{define "invoice-summary"}}` como fonte única de verdade, eliminando swap para layout antigo `premium-card` durante ações HTMX OOB (pagar fatura, mover transação). SSR inicial e OOB usam o mesmo template.
 - **Templates:** Diretório legado de backup de templates movido para área interna de documentação histórica, removendo 26 `{{define}}` blocks legados da árvore de templates parseáveis. Arquivos preservados como histórico.
 - **UI:** Adicionado link de "Recibo" no `lancamento-row` desktop — ícone `receipt` entre editar e excluir, visibilidade condicionada a `CanGenerateReceipt` (workspace business). Acesso mobile será tratado futuramente no detalhe/form de lançamento (`form_lancamento.html`) durante fase de CSP hard.

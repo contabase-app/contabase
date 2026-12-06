@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/contabase-app/contabase/internal/models"
@@ -19,9 +21,19 @@ func (h *InvestimentosHandler) HandleCompraInvestimento(w http.ResponseWriter, r
 		return
 	}
 	cents, err := parseInvestmentAmount(r.PostForm.Get("principal_amount"), "valor aplicado", false)
+	kind := r.PostForm.Get("kind")
+	if choice := strings.TrimSpace(r.PostForm.Get("kind_choice")); choice != "" && err == nil {
+		if choice == "custom" {
+			kind = strings.TrimSpace(r.PostForm.Get("kind"))
+		} else if slices.Contains(investmentTypeChoices, choice) {
+			kind = choice
+		} else {
+			err = fmt.Errorf("%w: selecione um tipo de investimento válido", services.ErrInvestmentValidation)
+		}
+	}
 	input := services.CreateInvestmentPurchaseInput{WorkspaceID: h.WorkspaceID, InvestmentID: id, CreatedBy: h.UserID,
 		SourceAccountID: strings.TrimSpace(r.PostForm.Get("source_account_id")), RequestID: strings.TrimSpace(r.PostForm.Get("request_id")), PurchaseDate: strings.TrimSpace(r.PostForm.Get("purchase_date")), PrincipalCents: cents,
-		NoteReference: r.PostForm.Get("note_reference"), Kind: r.PostForm.Get("kind"), Institution: r.PostForm.Get("institution"),
+		NoteReference: r.PostForm.Get("note_reference"), Kind: kind, Institution: r.PostForm.Get("institution"),
 		TaxRegime: strings.TrimSpace(r.PostForm.Get("tax_regime")), ConditionsNote: r.PostForm.Get("conditions_note")}
 	applyInvestmentFundingMode(r, &input.SourceAccountID)
 	if maturity := strings.TrimSpace(r.PostForm.Get("maturity_date")); maturity != "" {
@@ -45,7 +57,8 @@ func (h *InvestimentosHandler) HandleCompraInvestimento(w http.ResponseWriter, r
 		}
 		form := investmentFormData{Action: "/investimentos/" + id + "/compras", CSRFToken: h.CSRFToken, RequestID: input.RequestID, Error: err.Error(),
 			SourceAccountID: input.SourceAccountID, FundingMode: r.PostForm.Get("funding_mode"), PrincipalInput: r.PostForm.Get("principal_amount"), NoteReference: input.NoteReference,
-			Investment: models.Investment{ID: id, AppliedDate: input.PurchaseDate, Kind: input.Kind, Institution: input.Institution, TaxRegime: input.TaxRegime, MaturityDate: input.MaturityDate, YieldNote: input.ConditionsNote}}
+			Investment:  models.Investment{ID: id, AppliedDate: input.PurchaseDate, Kind: input.Kind, Institution: input.Institution, TaxRegime: input.TaxRegime, MaturityDate: input.MaturityDate, YieldNote: input.ConditionsNote},
+			TypeChoices: investmentTypeChoices, TypeChoice: investmentCreateTypeChoice(input.Kind, r.PostForm.Get("kind_choice")), TypeFieldID: "purchase-kind"}
 		status := http.StatusBadRequest
 		if errors.Is(err, services.ErrInvestmentConflict) {
 			status = http.StatusConflict
@@ -54,6 +67,9 @@ func (h *InvestimentosHandler) HandleCompraInvestimento(w http.ResponseWriter, r
 		return
 	}
 	location := "/investimentos/" + id + "?purchased=1"
+	if query := investmentDetailListQuery(r, ""); query != "" {
+		location += "&" + strings.TrimPrefix(query, "?")
+	}
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Redirect", location)
 		w.WriteHeader(http.StatusOK)

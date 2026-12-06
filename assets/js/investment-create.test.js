@@ -141,6 +141,94 @@ test('zero is allowed only for position/final value; max int64 stays exact',()=>
     r.type(zero,'1');assert.equal(zero.value,'R$ 0,01');assert.equal(zero.message,'');
 });
 
+function closureRuntime(rows) {
+    const listeners = new Map();
+    const dateInput = {
+        value: '',
+        matches: selector => selector === '[data-valuation-date]',
+        closest: selector => selector === 'form[data-investment-closure-form]' ? form : null,
+    };
+    const section = { hidden: false };
+    const form = {
+        querySelector(selector) {
+            if (selector === '[data-valuation-date]') return dateInput;
+            if (selector === '[data-valuation-decisions]') return section;
+            return null;
+        },
+        querySelectorAll(selector) { return selector === '[data-operation-date]' ? rows : []; },
+    };
+    const document = {
+        readyState: 'complete',
+        addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); },
+        querySelectorAll(selector) { return selector === 'form[data-investment-closure-form]' ? [form] : []; },
+        querySelector() { return null; },
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve('./investment-create.js'), 'utf8'), { document });
+    function date(value) {
+        dateInput.value = value;
+        for (const fn of listeners.get('change') || []) fn({ target: dateInput });
+    }
+    return { date, section, rows };
+}
+
+function closureRow(date, recorded, initial) {
+    const select = { options: [{}, {}, {}], value: '', required: false };
+    return {
+        hidden: false,
+        select,
+        getAttribute(name) {
+            if (name === 'data-operation-date') return date;
+            if (name === 'data-operation-recorded') return recorded;
+            if (name === 'data-operation-initial') return initial ? 'true' : 'false';
+            return '';
+        },
+        querySelector(selector) { return selector === 'select[name="decision"]' ? select : null; },
+    };
+}
+
+test('position decisions show only same-day and retroactive contributions, never preselect',()=>{
+    const initial = closureRow('2026-01-15', '2026-12-03', true);
+    const prior = closureRow('2026-01-20', '2026-12-03', false);
+    const earlier = closureRow('2026-01-10', '2026-01-10', false);
+    const sameDay = closureRow('2026-02-01', '2026-01-10', false);
+    const after = closureRow('2026-03-01', '2026-12-03', false);
+    const r = closureRuntime([initial, prior, earlier, sameDay, after]);
+
+    // No date selected: no section and no required decisions.
+    assert.equal(r.section.hidden, true);
+    for (const row of r.rows) assert.equal(row.hidden, true);
+
+    r.date('2026-02-01');
+    assert.equal(r.section.hidden, false);
+    assert.equal(initial.hidden, true); // initial application is automatic
+    assert.equal(prior.hidden, false); // recorded after the observation
+    assert.equal(earlier.hidden, true); // recorded before the observation
+    assert.equal(sameDay.hidden, false); // same-day ambiguity
+    assert.equal(after.hidden, true); // adjusted later, not a closure decision
+    for (const row of [prior, sameDay]) {
+        assert.equal(row.select.value, '');
+        assert.equal(row.select.required, true);
+    }
+    for (const row of [initial, earlier, after]) {
+        assert.equal(row.select.value, '');
+        assert.equal(row.select.required, false);
+    }
+
+    // A later observation date turns an old same-day operation into a prior,
+    // non-retroactive operation and hides it again.
+    r.date('2026-04-01');
+    assert.equal(sameDay.hidden, true);
+    assert.equal(after.hidden, false); // now prior, but recorded after the observation
+    assert.equal(after.select.required, true);
+    assert.equal(after.select.value, '');
+
+    // A form with only automatic operations hides the whole section.
+    const onlyInitial = closureRuntime([closureRow('2026-01-15', '2026-12-03', true)]);
+    onlyInitial.date('2026-02-01');
+    assert.equal(onlyInitial.section.hidden, true);
+    assert.equal(onlyInitial.rows[0].hidden, true);
+});
+
 test('only opted-in creation, purchase and valuation fields dial cents; legacy consumers keep reais',()=>{
     const r=runtime(), legacy=r.field('zero',false);
     assert.equal(r.type(legacy,'3000'),'R$ 3.000');
@@ -150,7 +238,7 @@ test('only opted-in creation, purchase and valuation fields dial cents; legacy c
         const html=fs.readFileSync(require('node:path').join(__dirname,'../../templates/components',name),'utf8');
         assert.equal((html.match(/data-investment-money-dial/g)||[]).length,name==='investimento_form.html'?2:1);
         assert.match(html,/aria-describedby="[^"]+"/);
-        assert.match(html,/Digite em reais/);
+        assert.match(html,/Digite em reais|Os dois últimos dígitos são centavos/);
         assert.doesNotMatch(html,/name="(?:principal_cents|amount_cents)"/);
     }
     const help={dataset:{investmentDialHelp:'positive'},textContent:''};runtime([],[help]);

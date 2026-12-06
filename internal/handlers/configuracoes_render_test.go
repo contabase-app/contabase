@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
@@ -297,7 +298,7 @@ func TestConfiguracoesAdminUsersRenderWorkspaceRoleControls(t *testing.T) {
 func TestConfiguracoesLeanSectionDataKeepsRequiredFields(t *testing.T) {
 	handler := newConfiguracoesRenderTestHandler(t)
 
-	workspaceData, err := handler.buildConfigRenderData("workspace", "", "", false)
+	workspaceData, err := handler.buildConfigRenderData(context.Background(), "workspace", "", "", false)
 	if err != nil {
 		t.Fatalf("build workspace data: %v", err)
 	}
@@ -305,7 +306,7 @@ func TestConfiguracoesLeanSectionDataKeepsRequiredFields(t *testing.T) {
 		t.Fatalf("workspace data lost business contract: %+v", workspaceData.WorkspaceProfile)
 	}
 
-	categoryData, err := handler.buildConfigRenderData("categorias", "", "", false)
+	categoryData, err := handler.buildConfigRenderData(context.Background(), "categorias", "", "", false)
 	if err != nil {
 		t.Fatalf("build category data: %v", err)
 	}
@@ -313,7 +314,7 @@ func TestConfiguracoesLeanSectionDataKeepsRequiredFields(t *testing.T) {
 		t.Fatalf("category data must preserve business workspace context")
 	}
 
-	adminUsersData, err := handler.buildConfigRenderData("admin-users", "", "", false)
+	adminUsersData, err := handler.buildConfigRenderData(context.Background(), "admin-users", "", "", false)
 	if err != nil {
 		t.Fatalf("build admin users data: %v", err)
 	}
@@ -327,7 +328,7 @@ func TestConfiguracoesLeanSectionDataKeepsRequiredFields(t *testing.T) {
 		t.Fatalf("lean section assembly must not load shell identity data")
 	}
 
-	adminWorkspacesData, err := handler.buildConfigRenderData("admin-workspaces", "", "", false)
+	adminWorkspacesData, err := handler.buildConfigRenderData(context.Background(), "admin-workspaces", "", "", false)
 	if err != nil {
 		t.Fatalf("build admin workspaces data: %v", err)
 	}
@@ -601,7 +602,7 @@ func testConfiguracoesRenderTemplates(t *testing.T) *template.Template {
 	files := []string{
 		"templates/components/app_shell.html",
 		"templates/components/financial-emblem.html",
-		"templates/components/investment_patrimony.html",
+		"templates/components/investment_account_evaluation.html",
 		"templates/components/icon_picker.html",
 		"templates/pages/configuracoes.html",
 		"templates/pages/configuracoes_components.html",

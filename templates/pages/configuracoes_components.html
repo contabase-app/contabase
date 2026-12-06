@@ -215,7 +215,7 @@
 {{end}}
 
 {{define "config-contas-row"}}
-<article class="cb-v2-config-row{{if .InvestmentPatrimony}} is-investment{{end}}">
+<article class="cb-v2-config-row{{if .InvestmentEvaluation}} is-investment{{end}}">
     <span class="cb-v2-config-icon emblem-wrap-solid" data-cb-color="{{.Color}}">
         {{template "financial-emblem" .}}
     </span>
@@ -223,47 +223,29 @@
         <p class="cb-v2-config-title">{{.Name}}</p>
         <div class="cb-v2-config-meta">
             <span>{{.TypeLabel}}</span>
+            {{with .InvestmentEvaluation}}
+            <span class="cb-v2-account-state {{if .Regularized}}is-ok{{else if .ExplicitFinancial}}is-neutral{{else}}is-attention{{end}}" title="{{.ActionNote}}">
+                <i data-lucide="{{if .Regularized}}circle-check{{else if .ExplicitFinancial}}wallet{{else}}triangle-alert{{end}}" aria-hidden="true"></i>
+                {{if .Regularized}}Investimentos conferidos{{else if .ExplicitFinancial}}Saldo registrado na conta{{else}}Revisão necessária{{end}}
+            </span>
+            {{end}}
         </div>
     </div>
     <div class="cb-v2-config-value">
-        <span class="cb-v2-config-value-label">{{if .InvestmentPatrimony}}Saldo financeiro{{else}}Saldo{{end}}</span>
+        <span class="cb-v2-config-value-label">{{if eq .Type "INVESTMENT"}}Saldo registrado na conta{{else}}Saldo{{end}}</span>
         <strong class="cb-v2-config-amount" data-sensitive>{{.Balance}}</strong>
     </div>
-    {{if .InvestmentPatrimony}}<div class="cb-v2-config-investment">{{template "investment-patrimony" .InvestmentPatrimony}}</div>{{end}}
     <div class="cb-v2-config-actions">
-        <button type="button" class="ui-btn ui-btn--secondary ui-btn--sm"
-            hx-get="/configuracoes/contas/{{.ID}}/conciliar" hx-target="closest article" hx-swap="outerHTML"
-            aria-label="Conciliar saldo de {{.Name}}">Conciliar</button>
-        <div class="cb-v2-config-actions-group">
-            <button type="button" class="cb-v2-icon-action"
-                hx-post="/configuracoes/contas/{{.ID}}/subir"
-                hx-target="#settings-dynamic-payload"
-                hx-swap="outerHTML"
-                aria-label="Mover {{.Name}} para cima">
-                <i data-lucide="chevron-up" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="cb-v2-icon-action"
-                hx-post="/configuracoes/contas/{{.ID}}/descer"
-                hx-target="#settings-dynamic-payload"
-                hx-swap="outerHTML"
-                aria-label="Mover {{.Name}} para baixo">
-                <i data-lucide="chevron-down" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="cb-v2-icon-action"
-                hx-get="/configuracoes/contas/{{.ID}}/formulario"
-                hx-target="closest article" hx-swap="outerHTML"
-                aria-label="Editar {{.Name}}">
-                <i data-lucide="pencil" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="cb-v2-icon-action cb-v2-icon-action--warning"
-                hx-post="/configuracoes/contas/{{.ID}}/arquivar"
-                hx-target="#settings-dynamic-payload"
-                hx-swap="outerHTML"
-                hx-confirm="Arquivar esta conta? Ela deixará de aparecer no dashboard e nos formulários, mas o histórico será mantido."
-                aria-label="Arquivar {{.Name}}">
-                <i data-lucide="archive" aria-hidden="true"></i>
-            </button>
-        </div>
+        <details class="cb-v2-row-menu" data-config-row-menu>
+            <summary class="ui-btn ui-btn--ghost ui-btn--sm" aria-label="Ações de {{.Name}}"><i data-lucide="ellipsis-vertical" aria-hidden="true"></i></summary>
+            <ul aria-label="Ações de {{.Name}}">
+                <li><button type="button" hx-get="/configuracoes/contas/{{.ID}}/conciliar" hx-target="closest article" hx-swap="outerHTML" aria-label="Conciliar saldo de {{.Name}}">Conciliar</button></li>
+                <li><button type="button" data-account-edit-url="/configuracoes/contas/{{.ID}}/formulario?drawer=1" data-account-edit-title="Editar conta">Configurar</button></li>
+                <li><button type="button" hx-post="/configuracoes/contas/{{.ID}}/subir" hx-target="#settings-dynamic-payload" hx-swap="outerHTML" aria-label="Mover {{.Name}} para cima">Mover para cima</button></li>
+                <li><button type="button" hx-post="/configuracoes/contas/{{.ID}}/descer" hx-target="#settings-dynamic-payload" hx-swap="outerHTML" aria-label="Mover {{.Name}} para baixo">Mover para baixo</button></li>
+                <li><button type="button" class="is-danger" hx-post="/configuracoes/contas/{{.ID}}/arquivar" hx-target="#settings-dynamic-payload" hx-swap="outerHTML" hx-confirm="Arquivar esta conta? Ela deixará de aparecer no dashboard e nos formulários, mas o histórico será mantido." aria-label="Arquivar {{.Name}}">Arquivar</button></li>
+            </ul>
+        </details>
     </div>
 </article>
 {{end}}
@@ -313,7 +295,7 @@
 {{end}}
 
 {{define "config-contas-row-archived"}}
-<article class="cb-v2-config-row is-archived{{if .InvestmentPatrimony}} is-investment{{end}}">
+<article class="cb-v2-config-row is-archived{{if .InvestmentEvaluation}} is-investment{{end}}">
     <span class="cb-v2-config-icon emblem-wrap-solid is-muted" data-cb-color="{{.Color}}">
         {{template "financial-emblem" .}}
     </span>
@@ -325,10 +307,9 @@
         </div>
     </div>
     <div class="cb-v2-config-value">
-        <span class="cb-v2-config-value-label">{{if .InvestmentPatrimony}}Saldo financeiro{{else}}Saldo{{end}}</span>
+        <span class="cb-v2-config-value-label">{{if eq .Type "INVESTMENT"}}Saldo registrado na conta{{else}}Saldo{{end}}</span>
         <strong class="cb-v2-config-amount" data-sensitive>{{.Balance}}</strong>
     </div>
-    {{if .InvestmentPatrimony}}<div class="cb-v2-config-investment">{{template "investment-patrimony" .InvestmentPatrimony}}</div>{{end}}
     <div class="cb-v2-config-actions">
         <button type="button" class="ui-btn ui-btn--secondary ui-btn--sm"
             hx-post="/configuracoes/contas/{{.ID}}/reativar"
@@ -342,15 +323,18 @@
 {{end}}
 
 {{define "config-contas-row-edit"}}
-<article class="cb-v2-config-edit">
+<article class="cb-v2-config-edit{{if .Drawer}} is-drawer{{end}}">
+    {{if not .Drawer}}
     <div class="cb-v2-edit-head">
         <div>
             <h3 class="cb-v2-config-title">Editar conta</h3>
             <p class="cb-v2-help">Os lançamentos e o saldo atual são preservados.</p>
         </div>
     </div>
-    <form data-provider-select hx-post="/configuracoes/contas/{{.ID}}/salvar" hx-target="closest article" hx-swap="outerHTML"
+    {{end}}
+    <form data-provider-select hx-post="/configuracoes/contas/{{.ID}}/salvar" hx-target="{{if .Drawer}}#settings-dynamic-payload{{else}}closest article{{end}}" hx-swap="outerHTML"
         hx-disabled-elt="find button[type='submit']" hx-sync="this:drop" hx-indicator="#htmx-indicator" class="space-y-4">
+        {{if .Drawer}}<input type="hidden" name="surface" value="drawer">{{end}}
         <div>
             <label class="ui-label" for="editAccountName-{{.ID}}">Nome da conta</label>
             <div class="cb-v2-edit-name-row">
@@ -408,16 +392,42 @@
             </div>
         </div>
         <div class="cb-v2-form-actions">
+            {{if .Drawer}}
+            <button type="button" class="ui-btn ui-btn--secondary" data-account-drawer-close>Cancelar</button>
+            {{else}}
             <button type="button" class="ui-btn ui-btn--secondary"
                 hx-get="/configuracoes/contas/{{.ID}}"
                 hx-target="closest article" hx-swap="outerHTML">
                 Cancelar
             </button>
+            {{end}}
             <button type="submit" class="ui-btn ui-btn--primary">
                 <i data-lucide="check" aria-hidden="true"></i>Salvar
             </button>
         </div>
     </form>
+    {{with .InvestmentEvaluation}}
+    <section class="cb-v2-account-evaluation" aria-labelledby="account-evaluation-title-{{.AccountID}}">
+        <div class="cb-v2-account-evaluation-head">
+            <h3 id="account-evaluation-title-{{.AccountID}}">Avaliação da conta</h3>
+            <p>Escolha como esta conta de investimento aparece no Dashboard. O valor atualizado dos investimentos só é usado quando os investimentos estão conferidos.</p>
+        </div>
+        <dl class="cb-v2-account-evaluation-metrics">
+            <div><dt>Saldo registrado na conta</dt><dd data-sensitive>{{.Financial}}</dd></div>
+            <div><dt>Patrimônio investido</dt><dd {{if .PatrimonyAvailable}}data-sensitive{{end}}>{{if .PatrimonyAvailable}}{{.Patrimony}}{{else}}Indisponível{{end}}</dd></div>
+            <div><dt>Preferência</dt><dd>{{.PreferredLabel}}</dd></div>
+            <div><dt>Valor exibido no Dashboard</dt><dd>{{.EffectiveLabel}}</dd></div>
+            <div><dt>Situação</dt><dd>{{if .Regularized}}Investimentos conferidos{{else if .ExplicitFinancial}}Saldo registrado na conta{{else}}{{.CoverageLabel}}{{end}}</dd></div>
+        </dl>
+        <p class="cb-v2-account-evaluation-note">{{.ActionNote}}</p>
+        {{if .Pending}}<ul class="cb-v2-account-evaluation-pending">{{range .Pending}}<li>{{.}}</li>{{end}}</ul>{{end}}
+        {{if and .CoverageReason (ne .Coverage "UNKNOWN")}}<p class="cb-v2-help">{{.CoverageReason}}</p>{{end}}
+        {{if and .Applications .CandidateReason (not .Pending) (ne .CandidateReason .ActionNote)}}<p class="cb-v2-help">{{.CandidateReason}}</p>{{end}}
+        {{if and .Applications (not .CanConfirm) (not .CanRevoke) (not .ExplicitFinancial)}}<p class="cb-v2-help">Resolva as pendências desta conta antes de confirmar os investimentos.</p>{{end}}
+        {{if and .Pending .ResolveURL}}<a class="ui-btn ui-btn--secondary ui-btn--sm" href="{{.ResolveURL}}">Resolver pendências</a>{{end}}
+        {{template "investment-account-evaluation-controls" .}}
+    </section>
+    {{end}}
 </article>
 {{end}}
 

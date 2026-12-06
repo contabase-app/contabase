@@ -322,8 +322,8 @@ func TestProgressTemplatesUseNativeElementsWithoutInlineWidths(t *testing.T) {
 			`<progress class="cbp-progress cbp-progress--{{.Tone}}" value="{{.Percent}}" max="100"`,
 		},
 		"templates/pages/metas.html": {
-			// Limites: a mesma barra nativa comunica o disponível.
-			`<progress class="metas-progress" {{if ge .Percent 100}}value="0"`,
+			// Limites: a mesma barra nativa comunica o consumo (limitado a 100%).
+			`<progress class="metas-progress" {{if ge .Percent 100}}value="100"`,
 		},
 		"templates/pages/faturas.html": {
 			`<progress class="cb-invoice-limit-progress {{if le .LimitPercent 30}}is-danger{{else if le .LimitPercent 70}}is-warning{{else}}is-success{{end}}" value="{{.LimitPercent}}" max="100"`,

@@ -8,9 +8,8 @@
     <div class="cb-v2-content cb-v2-metas-content">
         <header class="cb-v2-metas-header ui-page-header">
             <div class="min-w-0">
-                <p class="ui-eyebrow">Planejamento</p>
                 <h1 class="ui-page-title">Metas</h1>
-                <p class="ui-page-description">Defina limites de gastos por categoria.</p>
+                <p class="ui-page-description">Controle seus gastos por categoria.</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-privacy-toggle aria-pressed="false" aria-label="Ocultar valores financeiros" data-tooltip-hover data-tooltip-text="Ocultar valores financeiros"><i data-lucide="eye" data-privacy-icon aria-hidden="true"></i></button>
@@ -55,32 +54,45 @@
 {{end}}
 
 {{define "metas-limites-panel"}}
+{{if and .SummaryTrusted .Limites}}
 <section class="ui-panel metas-overview" aria-labelledby="metas-limites-overview-title">
-    <header class="ui-section-heading metas-overview__head">
-        <div class="ui-section-title">
-            <span class="ui-section-icon" aria-hidden="true"><i data-lucide="gauge"></i></span>
-            <div>
-                <h2 id="metas-limites-overview-title">Limites</h2>
-            </div>
+    <dl class="metas-overview__metrics">
+        <div class="metas-overview__metric metas-overview__metric--primary">
+            <dt class="metas-overview__label" id="metas-limites-overview-title">Gastos nas metas</dt>
+            <dd class="metas-overview__value" data-sensitive>R$ {{.TotalLimits.Reais}}{{.TotalLimits.Cents}}</dd>
+            <dd class="metas-overview__caption">{{.LimitesCount}} {{if eq .LimitesCount 1}}limite ativo{{else}}limites ativos{{end}}</dd>
         </div>
-        <span class="ui-pill">{{.LimitesCount}} {{if eq .LimitesCount 1}}limite ativo{{else}}limites ativos{{end}}</span>
-    </header>
-    <div class="ui-kpi-grid metas-overview__grid metas-overview__grid--1">
-        <div class="ui-kpi metas-overview__metric metas-overview__metric--primary">
-            <div class="ui-kpi__head">
-                <span class="ui-kpi__label">Gastos este mês</span>
-            </div>
-            <strong class="ui-kpi__value" data-sensitive>R$ {{.TotalLimits.Reais}}{{.TotalLimits.Cents}}</strong>
+        <div class="metas-overview__metric">
+            <dt class="metas-overview__label">Disponível nas metas</dt>
+            <dd class="metas-overview__value metas-overview__value--secondary" data-sensitive>R$ {{.TotalRemaining.Reais}}{{.TotalRemaining.Cents}}</dd>
         </div>
+        <div class="metas-overview__metric">
+            <dt class="metas-overview__label">Limite total</dt>
+            <dd class="metas-overview__value metas-overview__value--secondary" data-sensitive>R$ {{.TotalLimitAmount.Reais}}{{.TotalLimitAmount.Cents}}</dd>
+        </div>
+    </dl>
+</section>
+{{else}}
+<section class="ui-panel metas-overview" aria-labelledby="metas-limites-overview-title">
+    <div class="metas-overview__body">
+        <div class="metas-overview__metric">
+            <p class="metas-overview__label" id="metas-limites-overview-title">Gastos nas metas</p>
+            <strong class="metas-overview__value" data-sensitive>R$ {{.TotalLimits.Reais}}{{.TotalLimits.Cents}}</strong>
+        </div>
+        <span class="metas-overview__count">{{.LimitesCount}} {{if eq .LimitesCount 1}}limite ativo{{else}}limites ativos{{end}}</span>
     </div>
 </section>
+{{end}}
 
 {{if .Limites}}
-<div class="grid grid-cols-1 md:grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3 w-full">
-    {{range .Limites}}
-    {{template "metas-limit-card" .}}
-    {{end}}
-</div>
+<section class="metas-section" aria-labelledby="metas-limites-section-title">
+    <h2 id="metas-limites-section-title" class="metas-section-title">Meus limites</h2>
+    <div class="metas-grid w-full">
+        {{range .Limites}}
+        {{template "metas-limit-card" .}}
+        {{end}}
+    </div>
+</section>
 {{else}}
 <div class="ui-empty" role="status">
     <span class="ui-empty__icon" aria-hidden="true"><i data-lucide="gauge"></i></span>
@@ -109,7 +121,6 @@
             </span>
             <div class="metas-card__copy">
                 <p class="metas-card-title">{{.CategoryName}}</p>
-                <p class="metas-card-subtitle">Limite mensal</p>
             </div>
         </div>
         <div class="cb-meta-menu metas-card__menu relative z-20 pointer-events-auto" data-caixinha-dropdown data-ck-mode="menu">
@@ -137,14 +148,17 @@
 
     <div class="metas-card__amount relative z-10 pointer-events-none">
         <div class="metas-card__balance min-w-0">
-            <p class="metas-box-label">Disponível</p>
+            <p class="metas-box-label">Disponível neste mês</p>
             <p class="metas-box-value metas-box-value-{{.Tone}}" data-sensitive>R$ {{.Remaining.Reais}}{{.Remaining.Cents}}</p>
         </div>
     </div>
 
-    <div class="metas-card__progress metas-progress-wrap metas-progress-tone-{{.Tone}}" data-metas-p="{{if ge .Percent 100}}0{{else}}{{sub 100 .Percent}}{{end}}">
-        <progress class="metas-progress" {{if ge .Percent 100}}value="0"{{else}}value="{{sub 100 .Percent}}"{{end}} max="100" aria-label="{{.CategoryName}}: {{if ge .Percent 100}}limite excedido{{else}}{{sub 100 .Percent}}% do limite disponível{{end}}">{{if ge .Percent 100}}0{{else}}{{sub 100 .Percent}}{{end}}%</progress>
-        <span class="metas-progress-chip" aria-hidden="true">{{if ge .Percent 100}}Excedido{{else}}{{sub 100 .Percent}}% disponível{{end}}</span>
+    <div class="metas-card__progress metas-progress-wrap metas-progress-tone-{{.Tone}}" data-metas-p="{{if ge .Percent 100}}100{{else}}{{.Percent}}{{end}}">
+        <div class="metas-progress-head">
+            <span class="metas-progress-label">Limite utilizado</span>
+            <span class="metas-progress-pct">{{.Percent}}%</span>
+        </div>
+        <progress class="metas-progress" {{if ge .Percent 100}}value="100"{{else}}value="{{.Percent}}"{{end}} max="100" aria-label="{{.CategoryName}}: {{.Percent}}% do limite utilizado">{{if ge .Percent 100}}100{{else}}{{.Percent}}{{end}}%</progress>
     </div>
 
     <div class="metas-card__facts relative z-10 pointer-events-none">
@@ -153,7 +167,7 @@
             <span class="metas-card__fact-value" data-sensitive>R$ {{.Spent.Reais}}{{.Spent.Cents}}</span>
         </span>
         <span class="metas-card__fact">
-            <span class="metas-card__fact-label">Limite</span>
+            <span class="metas-card__fact-label">Limite mensal</span>
             <span class="metas-card__fact-value" data-sensitive>R$ {{.MaxAmount.Reais}}{{.MaxAmount.Cents}}</span>
         </span>
     </div>

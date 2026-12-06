@@ -32,7 +32,7 @@ func adoptionConfirmationFixture(t *testing.T) (*database.RuntimeDBs, string, []
 	}
 	t.Cleanup(func() { p.Close() })
 	seedInvestmentServiceFixtures(t, p.DB)
-	exec(t, p.Immediate, `INSERT INTO workspace_members(workspace_id,user_id,role) VALUES('ws-a','user-a','ADMIN'),('ws-b','user-b','ADMIN')`)
+	exec(t, p.Immediate, `INSERT OR IGNORE INTO workspace_members(workspace_id,user_id,role) VALUES('ws-a','user-a','ADMIN'),('ws-b','user-b','ADMIN')`)
 	var investments []models.Investment
 	for n, cost := range []int64{900000, 700000} {
 		input := investmentCreateInput("ws-a", "acc-inv-a")

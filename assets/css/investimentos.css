@@ -1,6 +1,4 @@
-/* Investment surfaces inside the global V2 shell. Financial components keep
-   their existing markup and behavior; presentation consumes the canonical
-   --ui-* tokens inherited from the shell. */
+/* Investment surfaces inside the global V2 shell use its canonical --ui-* tokens. */
 
 .investment-content {
     /* Investments uses the ergonomic page measure for its list, detail and
@@ -81,15 +79,22 @@
 .investment-back { display: inline-flex; align-items: center; min-height: var(--ui-control-height-lg); margin-bottom: 4px; color: var(--ui-text-muted); font-size: var(--ui-fs-md); text-decoration: none; }
 .investment-back:hover { color: var(--ui-text); }
 
-/* Actions: one primary step, one edit step, one administrative step. */
+/* Actions: one primary step, two quick secondary steps, one contextual menu
+   with edit, closure and the administrative cancellations. */
 .investment-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .investment-action-admin { margin-left: auto; }
-.investment-cancel-unavailable { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border: 1px dashed var(--ui-border-strong); border-radius: var(--ui-radius-control); background: var(--ui-surface-raised); }
-.investment-cancel-unavailable .ui-btn:disabled { width: auto; }
-.investment-cancel-blockers { font-size: var(--ui-fs-md); line-height: 1.5; }
-.investment-cancel-blockers > p + ul { margin-top: 4px; }
-.investment-cancel-blockers ul { display: flex; flex-direction: column; gap: 3px; padding-left: 18px; list-style: disc; }
-.investment-cancel-blockers > p:last-child { margin-top: 6px; }
+.investment-action-menu { margin-inline-start: auto; }
+.investment-detail .investment-action-menu > ul { width: 16.5rem; }
+.investment-row-menu :is(a, button) { display: block; width: 100%; padding: .43rem .55rem; border: 0; border-radius: .3rem; background: transparent; color: var(--ui-text); font-size: var(--ui-fs-md); text-align: start; cursor: pointer; }
+.investment-row-menu :is(a, button):hover, .investment-row-menu :is(a, button):focus-visible { background: var(--ui-surface); }
+.investment-row-menu button:disabled { color: var(--ui-text-muted); cursor: default; }
+.investment-menu-blocked > button:disabled { opacity: .75; }
+/* The cancellation justification travels with the disabled action inside the
+   menu: visible on tap and keyboard, never hover-only. */
+.investment-menu-blockers { padding: 2px .55rem .5rem; color: var(--ui-text-muted); }
+.investment-menu-blockers p { margin: 0 0 .2rem; font-size: var(--ui-fs-sm); line-height: 1.45; }
+.investment-menu-blockers strong { color: var(--ui-text); font-weight: 640; }
+.investment-menu-blockers ul { position: static; display: block; width: auto; margin: 0; padding: 0 0 0 1.05rem; background: transparent; border: 0; box-shadow: none; list-style: disc; font-size: var(--ui-fs-sm); line-height: 1.45; }
 
 .investment-detail-layout { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); gap: 16px; align-items: start; }
 .investment-history, .investment-information { min-width: 0; padding: var(--ui-panel-pad); }
@@ -104,18 +109,31 @@
 .investment-purchases { padding: 0; margin: 0; list-style: none; }
 .investment-purchases > li { padding: 14px 0; border-bottom: 1px solid var(--ui-border); }
 .investment-purchases > li:last-child { border-bottom: 0; padding-bottom: 0; }
-.investment-purchase-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; color: var(--ui-text-muted); font-size: var(--ui-fs-md); font-variant-numeric: tabular-nums; }
-.investment-purchase-heading strong { color: var(--ui-text); font-size: var(--ui-fs-card-title); font-weight: 640; }
 .investment-purchase-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px 24px; margin-top: 12px; }
 .investment-purchase-terms dd { margin: 2px 0 0; color: var(--ui-text); font-size: var(--ui-fs-md); overflow-wrap: anywhere; white-space: pre-wrap; }
-.investment-history-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 16px 18px; border: 1px dashed var(--ui-border-strong); border-radius: var(--ui-radius-card); background: var(--ui-surface-raised); }
-.investment-history-empty p { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-fs-md); }
+
+/* Operations (purchases and withdrawals): one collapsible row per record on
+   a single surface, separated by hairlines instead of nested cards. */
+.investment-purchases > li.investment-operation { padding: 0; }
+.investment-operation-details summary { display: flex; align-items: center; gap: .55rem; min-height: 48px; padding: .3rem 0; cursor: pointer; list-style: none; }
+.investment-operation-details summary::-webkit-details-marker { display: none; }
+.investment-operation-details summary:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; border-radius: .3rem; }
+.investment-operation-id { display: flex; align-items: center; gap: .5rem; min-width: 0; flex-wrap: wrap; }
+.investment-operation-id time { color: var(--ui-text-muted); font-size: var(--ui-fs-md); font-variant-numeric: tabular-nums; }
+.investment-operation-details summary > strong { margin-inline-start: auto; font-size: var(--ui-fs-card-title); font-weight: 630; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.investment-operation-details summary > :is(i, svg) { flex: none; width: 1rem; height: 1rem; color: var(--ui-text-muted); transition: transform 160ms ease-out; }
+.investment-operation-details[open] summary > :is(i, svg) { transform: rotate(180deg); }
+.investment-operation-body { padding: .3rem 0 .9rem; }
+.investment-operation-body .investment-purchase-terms { margin-top: .2rem; }
+.investment-operation-body .investment-withdrawal-allocations { margin-top: .2rem; }
+@media (prefers-reduced-motion: reduce) { .investment-operation-details summary > :is(i, svg) { transition: none; } }
 .investment-information h2 { margin-bottom: 14px; }
-.investment-information dl { display: flex; flex-direction: column; gap: 0; }
-.investment-information dl > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--ui-border); }
-.investment-information dt { color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
-.investment-information dl > div:last-child { border-bottom: 0; padding-bottom: 0; }
-.investment-information dd { margin: 0; color: var(--ui-text); font-size: var(--ui-fs-md); overflow-wrap: anywhere; }
+/* Compact field grid: label above value, two or more columns when the width
+   allows and one on narrow phones; Observações stays full width below. */
+.investment-information dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 14px 2rem; }
+.investment-information dl > div { min-width: 0; }
+.investment-information dt { color: var(--ui-text-muted); font-size: var(--ui-fs-label); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.investment-information dd { margin: 3px 0 0; color: var(--ui-text); font-size: var(--ui-fs-md); overflow-wrap: anywhere; }
 .investment-information-note { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--ui-border); }
 .investment-information-note h3 { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-fs-label); font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
 .investment-information-note p { margin-top: 6px; color: var(--ui-text-muted); font-size: var(--ui-fs-md); overflow-wrap: anywhere; }
@@ -262,7 +280,666 @@
 }
 
 /* Valores que fecham a linha ou a coluna à direita mascaram alinhados à direita. */
-.privacy-enabled .investment-page .investment-purchase-heading strong[data-sensitive]::after,
+.privacy-enabled .investment-page .investment-operation-details summary > strong[data-sensitive]::after,
 .privacy-enabled .investment-page .investment-history-table td.text-right[data-sensitive]::after {
   justify-content: flex-end;
 }
+
+/* === Detalhe do investimento ===
+   A página de detalhe compartilha o container e o painel de resumo já
+   homologados na listagem: o strip responde pelas mesmas container queries
+   e as ações administrativas vivem no menu contextual. */
+.investment-detail { container: investment-portfolio / inline-size; }
+/* Rótulos do resumo podem quebrar em duas linhas no detalhe; valores
+   continuam íntegros pelo white-space do strip. As linhas acompanham a
+   altura real do rótulo para o valor não se sobrepor a ele. */
+.investment-detail .investment-balance-strip > div { grid-template-rows: auto auto; }
+.investment-detail .investment-balance-strip > div > dt { height: auto; min-height: 1.5rem; overflow: visible; text-overflow: clip; white-space: normal; }
+
+/* Evolução: estado de posição única e variação ajustada consolidados em
+   uma única superfície, com divisor discreto. */
+.investment-evolution-latest { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: .65rem; }
+.investment-evolution-latest p { margin: 0; font-size: var(--ui-fs-card-title); }
+.investment-evolution-latest strong { font-size: 1.0625rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.investment-evolution-variation { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--ui-border); }
+.investment-evolution-variation > p { margin: .2rem 0; }
+.investment-evolution-variation small { margin-inline-start: .3rem; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+/* Valores monetários nunca quebram entre símbolo, sinal e dígitos, nem em
+   linhas de detalhe, tabela de posições, operações ou totais. */
+.investment-detail :is(.investment-purchase-terms, .investment-withdrawal-allocations) [data-sensitive],
+.investment-detail .investment-evolution-latest strong,
+.investment-detail .investment-evolution-variation strong,
+.investment-detail .investment-account-caption strong[data-sensitive],
+.investment-detail .investment-history-table td[data-sensitive] { white-space: nowrap; }
+
+/* === Patrimônio B11-B ===
+   Painel derivado, sem redesign: reusa métricas e superfícies existentes. */
+.investment-patrimony-panel { margin-bottom: 18px; }
+.investment-patrimony-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.investment-patrimony-head .investment-note { margin: 4px 0 0; }
+.investment-patrimony-metrics { margin-top: 12px; }
+.investment-source-panel { margin-bottom: 18px; }
+.investment-source-panel .investment-metrics { margin-top: 12px; }
+.investment-inline-form { margin-top: 14px; }
+.investment-inline-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.investment-inline-actions .ui-select { max-width: 320px; }
+.investment-decision-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--ui-border); }
+.investment-decision-row:last-child { border-bottom: 0; }
+.investment-decision-row .ui-select { max-width: 220px; }
+@media (max-width: 640px) {
+  .investment-decision-row, .investment-inline-actions { align-items: stretch; flex-direction: column; }
+  .investment-inline-actions .ui-select, .investment-decision-row .ui-select { max-width: none; width: 100%; }
+}
+
+/* Portfolio */
+.investment-portfolio {
+    container: investment-portfolio / inline-size;
+    width: min(100%, var(--ui-content-max));
+    gap: var(--ui-section-gap);
+}
+.investment-portfolio .investment-heading { flex-direction: row; align-items: center; justify-content: space-between; }
+.investment-portfolio .investment-heading-actions { width: auto; flex-wrap: wrap; }
+.investment-create-short { display: none; }
+.investment-balance-panel {
+    padding: 1.5rem;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-panel);
+    background: var(--ui-surface);
+}
+.investment-balance-strip {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) repeat(3, minmax(0, 3fr));
+    align-items: start;
+    gap: .75rem 1.5rem;
+    margin: 0;
+}
+.investment-balance-strip > div { min-width: 0; }
+.investment-balance-strip.is-three { grid-template-columns: minmax(0, 4fr) repeat(2, minmax(0, 3fr)); }
+.investment-balance-strip dt { color: var(--ui-text-muted); font-size: 14px; font-weight: 550; }
+.investment-balance-strip .investment-unavailable { color: var(--ui-text-muted); }
+.investment-balance-strip dd { margin: .25rem 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.investment-balance-strip > div {
+    display: grid;
+    grid-template-rows: 1.5rem auto;
+    align-content: start;
+    align-self: start;
+    align-items: start;
+    min-width: 0;
+}
+.investment-balance-strip > div > dt {
+    grid-row: 1;
+    height: 1.5rem;
+    overflow: hidden;
+    line-height: 1.5rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.investment-balance-strip > div > dd:first-of-type { grid-row: 2; margin-top: .25rem; line-height: 1.2; }
+.investment-balance-strip > div > dd:not(:first-of-type) { grid-column: 1; }
+/* A tipografia acompanha a largura real da coluna: valores extensos (R$,
+   sinal e dígitos) permanecem íntegros em uma linha em vez de quebrar. */
+.investment-balance-strip strong { font-size: clamp(1.25rem, 2.8cqi, 2rem); font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.investment-balance-strip > :first-child strong { font-size: clamp(1.5rem, 3.2cqi, 2.375rem); font-weight: 700; letter-spacing: -.035em; }
+.investment-account-caption, .investment-metric-explanation { color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+.investment-page .investment-metric-explanation [data-sensitive] { white-space: nowrap; }
+.investment-summary-footer {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .35rem 1rem;
+    margin-top: 1rem;
+    padding-top: .75rem;
+    border-top: 1px solid var(--ui-border);
+    font-size: 12px;
+    line-height: 1.5;
+}
+.investment-summary-footer > :empty { display: none; }
+.investment-metric-explanation:has(summary:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.investment-metric-explanation summary { cursor: pointer; }
+.investment-metric-explanation p { margin: .3rem 0 0; font-size: var(--ui-fs-sm); font-weight: 450; }
+
+.investment-classification-band {
+    border-bottom: 1px solid var(--ui-border);
+    margin-top: .3rem;
+    padding: .7rem 0;
+}
+.investment-classification-band summary { display: flex; align-items: center; gap: .5rem .75rem; flex-wrap: wrap; cursor: pointer; font-weight: 620; }
+.investment-classification-band summary :is(i, svg) { flex: none; color: var(--ui-text-muted); width: 1rem; height: 1rem; }
+.investment-classification-band small { color: var(--ui-text-muted); font-weight: 450; }
+.investment-classification-band strong { margin-inline-start: .35rem; font-variant-numeric: tabular-nums; }
+.investment-page summary:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+
+.investment-portfolio-charts { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-surface); padding: 1.25rem; min-width: 0; }
+.investment-chart-header { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.investment-chart-header h2 { margin: 0; }
+.investment-chart-switch { display: flex; gap: .17rem; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-control); padding: .16rem; }
+.investment-chart-switch label { position: relative; }
+.investment-chart-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; inset: 0; }
+.investment-chart-switch span { display: grid; place-items: center; min-height: 36px; padding-inline: .85rem; border-radius: calc(var(--ui-radius-control) - .16rem); color: var(--ui-text-muted); font-size: 14px; font-weight: 600; }
+.investment-chart-switch input:checked + span { background: var(--ui-accent-soft); color: var(--ui-accent-text); }
+.investment-chart-switch input:focus-visible + span { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.investment-portfolio-charts:has([value="accounts"]:checked) #investment-chart-types,
+.investment-portfolio-charts:has([value="types"]:checked) #investment-chart-accounts { display: none; }
+.investment-chart-coverage { margin: .25rem 0 .6rem; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+.investment-chart-content.has-ring { display: grid; grid-template-columns: minmax(12.5rem, 14rem) minmax(0, 1fr); align-items: center; gap: .75rem 1.5rem; }
+.investment-chart-mobile-total { display: none; }
+.investment-ring { position: relative; width: min(100%, 212px); aspect-ratio: 1; margin: 0 auto; }
+.investment-ring svg { display: block; width: 100%; height: 100%; }
+.investment-ring circle { stroke-width: 12; stroke: var(--investment-chart-color); }
+.investment-ring-total { position: absolute; inset: 15%; display: grid; align-content: center; justify-items: center; text-align: center; padding: .2rem; }
+.investment-ring-total strong { max-width: 100%; font-variant-numeric: tabular-nums; font-size: var(--ui-fs-md); overflow-wrap: anywhere; }
+.investment-ring-total small { color: var(--ui-text-muted); }
+.investment-chart-color-0 { --investment-chart-color: #557bad; }
+.investment-chart-color-1 { --investment-chart-color: #3e8a96; }
+.investment-chart-color-2 { --investment-chart-color: #a77938; }
+.investment-chart-color-3 { --investment-chart-color: #79828f; }
+.investment-chart-color-4 { --investment-chart-color: #7e94b4; }
+.investment-chart-color-5 { --investment-chart-color: #578eaa; }
+.investment-chart-color-6 { --investment-chart-color: #87745c; }
+.investment-chart-color-7 { --investment-chart-color: #a0abb9; }
+.investment-chart-legend { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.investment-chart-legend :is(td,th) { padding: .45rem 0 .45rem .85rem; border-bottom: 1px solid var(--ui-border); text-align: end; font-size: var(--ui-fs-sm); }
+.investment-chart-legend th:first-child { padding-inline-start: 0; text-align: start; }
+.investment-chart-legend thead th, .has-ring .investment-chart-legend td:last-child { color: var(--ui-text-muted); }
+.investment-chart-legend thead th { font-weight: 550; }
+.investment-chart-legend td strong { font-weight: 620; }
+.investment-chart-legend tbody th { font-weight: 560; overflow-wrap: anywhere; }
+.investment-chart-legend tbody th > span:last-child { display: inline-block; max-width: calc(100% - 1.25rem); vertical-align: middle; }
+.investment-chart-legend small { display: block; color: var(--ui-text-muted); font-weight: 450; font-size: .72rem; }
+.investment-chart-key { display: inline-block; margin-inline-end: .35rem; width: .62rem; height: .62rem; border-radius: .16rem; background: var(--investment-chart-color); vertical-align: middle; }
+.investment-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding-top: .7rem; margin-top: .75rem; border-top: 1px solid var(--ui-border); }
+.investment-comparison dd { margin-top: .25rem; }
+.investment-comparison progress { width: 100%; height: .35rem; display: block; accent-color: var(--ui-accent); }
+.investment-comparison .is-negative progress { accent-color: var(--ui-danger); }
+.investment-comparison .is-positive progress { accent-color: var(--ui-success); }
+
+.investment-list-summary-note { margin: 0 0 1rem; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+
+.investment-portfolio-filter { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .55rem; align-items: center; margin: .55rem 0 .75rem; position: relative; }
+.investment-filter-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem; }
+.investment-filter-search input { width: 100%; min-width: 0; }
+.investment-filter-search button { min-width: var(--ui-control-height-lg); padding-inline: .5rem; }
+.investment-filter-disclosure summary, .investment-row-menu summary { display: flex; list-style: none; }
+.investment-filter-disclosure summary::-webkit-details-marker, .investment-row-menu summary::-webkit-details-marker { display: none; }
+.investment-filter-count { font-weight: 720; }
+.investment-filter-fields { position: absolute; z-index: 4; inset-inline-end: 0; top: calc(100% + .35rem); width: min(100%, 34rem); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; align-items: end; padding: .8rem; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-surface-raised); box-shadow: var(--ui-shadow-dialog); }
+.investment-filter-fields p { grid-column: 1 / -1; margin: 0; }
+.investment-filter-fields select { width: 100%; min-width: 0; }
+.investment-clear-filters { color: var(--ui-accent); padding: .35rem; font-size: var(--ui-fs-sm); }
+.investment-portfolio-filter.htmx-request button { opacity: .65; }
+
+.investment-groups { display: grid; gap: 1.75rem; }
+.investment-group {
+    min-width: 0;
+    padding-inline: 1.25rem;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-panel);
+    background: var(--ui-surface);
+}
+.investment-group-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    align-items: start;
+    gap: .75rem 1.5rem;
+    padding-block: .9rem;
+}
+.investment-group-heading { margin: 0; }
+.investment-group-toggle {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    gap: .12rem .7rem;
+    min-height: var(--ui-control-height-lg);
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-text);
+    text-align: start;
+    cursor: pointer;
+}
+.investment-group-toggle :is(svg, i) { grid-row: 1 / span 2; width: 1rem; height: 1rem; color: var(--ui-text-muted); }
+.investment-group-toggle[aria-expanded="false"] :is(svg, i) { transform: rotate(-90deg); }
+.investment-group-toggle:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.investment-group-toggle:is(:hover, :focus-visible) .investment-group-name { color: var(--ui-accent-text); }
+.investment-group-name { font-size: 1.1875rem; font-weight: 620; line-height: 1.25; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.investment-group-count { grid-column: 2; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); font-weight: 450; }
+.investment-group-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .25rem 1rem;
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.investment-group-metrics > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: start; }
+.investment-group-metrics dt, .investment-group-metrics small { color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+.investment-group-metrics dt { font-weight: 550; line-height: 1.25; }
+.investment-group-metrics dd { margin: 0; color: var(--ui-text); font-size: .9375rem; font-weight: 630; }
+.investment-group-metrics small { display: block; font-weight: 450; }
+
+/* Each group uses the same fixed columns, even when its labels wrap. */
+.investment-holdings { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.investment-column-capital, .investment-column-position { width: 17%; }
+.investment-column-variation { width: 18%; }
+.investment-column-maturity { width: 12%; }
+.investment-column-actions { width: 3rem; }
+.investment-holdings thead th {
+    padding: .55rem .65rem;
+    border-bottom: 1px solid var(--ui-border);
+    color: var(--ui-text-muted);
+    font-size: var(--ui-fs-sm);
+    font-weight: 550;
+    text-align: start;
+}
+.investment-group-row + [data-investment-group-body] .investment-holdings thead th { border-top: 1px solid var(--ui-border); }
+.investment-holding > :is(th, td) {
+    padding: .9375rem .65rem;
+    border-bottom: 1px solid var(--ui-border);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+.investment-holdings thead th:first-child,
+.investment-holding > th:first-child { padding-inline-start: 0; }
+.investment-holding:last-child > :is(th, td) { border-bottom: 0; }
+.investment-holding-name .investment-name { font-size: var(--ui-fs-base); font-weight: 630; line-height: 1.35; }
+.investment-holding-name .investment-name:focus-visible { color: var(--ui-accent-text); }
+.investment-holding small { display: block; margin-top: .2rem; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); font-weight: 450; }
+.investment-holding strong { font-size: clamp(11.5px, 1.7cqi, var(--ui-fs-md)); font-weight: 620; white-space: nowrap; }
+.investment-holding-position strong { font-size: clamp(11.5px, 1.7cqi, var(--ui-fs-base)); }
+.investment-holding-position strong:not([data-sensitive]), .investment-holding-variation strong:not([data-sensitive]) { color: var(--ui-text-muted); font-weight: 550; }
+.investment-holding-maturity { color: var(--ui-text-muted); font-size: var(--ui-fs-md); }
+.investment-holding .investment-holding-actions { padding: 0; position: relative; vertical-align: middle; }
+.investment-row-menu { position: relative; }
+.investment-mobile-label { display: none; }
+.investment-row-menu summary { width: var(--ui-control-height-lg); min-height: var(--ui-control-height-lg); margin-inline-start: auto; padding: 0; justify-content: center; }
+.investment-row-menu > ul { position: absolute; z-index: 3; inset-inline-end: 0; top: calc(100% + .2rem); width: 10rem; margin: 0; list-style: none; padding: .3rem; background: var(--ui-surface-raised); border-radius: var(--ui-radius-control); border: 1px solid var(--ui-border); box-shadow: var(--ui-shadow-dialog); }
+.investment-row-menu a { display: block; padding: .43rem .55rem; border-radius: .3rem; font-size: var(--ui-fs-md); color: var(--ui-text); }
+.investment-row-menu a:hover, .investment-row-menu a:focus-visible { background: var(--ui-surface); }
+
+.investment-account-settings { margin-bottom: 0; }
+.investment-page :is(.investment-holding, .investment-group-metrics, .investment-balance-strip, .investment-comparison) .is-positive,
+.investment-comparison .is-positive strong { color: var(--ui-success); }
+.investment-page :is(.investment-holding, .investment-group-metrics, .investment-balance-strip, .investment-comparison) .is-negative,
+.investment-comparison .is-negative strong { color: var(--ui-danger); }
+
+/* New investment drawer. Shared detail and contribution forms keep their spacing. */
+.investment-create-drawer {
+    --investment-create-section-gap: max(24px, var(--ui-section-gap));
+
+    padding: max(var(--investment-create-section-gap), env(safe-area-inset-top)) max(var(--investment-create-section-gap), env(safe-area-inset-right))
+        max(var(--investment-create-section-gap), env(safe-area-inset-bottom)) max(var(--investment-create-section-gap), env(safe-area-inset-left));
+    scroll-padding-block: var(--investment-create-section-gap);
+}
+.investment-create-drawer .investment-drawer-heading { align-items: center; margin-bottom: var(--investment-create-section-gap); }
+.investment-create-drawer .investment-create-form { display: grid; gap: var(--investment-create-section-gap); margin-top: 0; min-width: 0; }
+.investment-create-form .investment-fieldset { margin: 0; padding: 0; border: 0; }
+.investment-create-form .investment-fieldset legend { margin-bottom: var(--ui-layout-gap-compact); }
+.investment-create-form .investment-field-grid { gap: var(--ui-layout-gap); }
+.investment-create-form .ui-label { display: block; margin-bottom: 6px; }
+.investment-create-form [data-investment-type] + .investment-field-grid { grid-template-columns: minmax(0, 1fr); margin-top: var(--ui-layout-gap); }
+.investment-create-form :is(input, select, textarea) { min-width: 0; }
+.investment-create-form :is(input, select, textarea):user-invalid { border-color: var(--ui-danger); }
+.investment-create-form #investment-principal { font-variant-numeric: tabular-nums; }
+.investment-create-form .investment-help { margin-top: 6px; }
+.investment-create-form [role="alert"] { margin: 0; scroll-margin-top: var(--ui-layout-gap); }
+.investment-create-drawer .investment-create-form > button[type="submit"] { margin: 0; width: 100%; }
+.investment-create-form .investment-funding-options { gap: var(--ui-card-head-gap-compact); }
+.investment-create-form .investment-funding-options .investment-confirm-field {
+    gap: 10px;
+    padding: var(--ui-card-head-gap-compact);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-control);
+    min-height: var(--ui-control-height-lg);
+}
+.investment-create-form .investment-funding-options .investment-confirm-field > span { font-weight: 620; }
+.investment-create-form .investment-funding-options .investment-confirm-field input { margin-top: 1px; }
+.investment-create-form .investment-funding-options .investment-confirm-field:hover { background: var(--ui-surface-raised); }
+.investment-create-form .investment-funding-options .investment-confirm-field:has(:checked) {
+    border-color: color-mix(in srgb, var(--ui-accent) 60%, var(--ui-border));
+    background: var(--ui-accent-soft);
+}
+.investment-create-form .investment-funding-options .investment-confirm-field:has(:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.investment-create-form [data-investment-funding-source],
+.investment-create-form [data-investment-funding-note] { margin-top: var(--ui-layout-gap); }
+.investment-custom-kind { display: none; margin-top: var(--ui-layout-gap); }
+[data-investment-type]:has(option[value="custom"]:checked) .investment-custom-kind { display: block; }
+.investment-form-complement { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-control); padding: var(--ui-card-head-gap-compact) var(--ui-layout-gap); }
+.investment-form-complement summary { display: flex; align-items: center; gap: 10px; min-height: 24px; cursor: pointer; list-style: none; font-size: var(--ui-fs-md); font-weight: 610; }
+.investment-form-complement summary::-webkit-details-marker { display: none; }
+.investment-form-complement summary :is(svg,i) { width: 16px; height: 16px; flex: none; color: var(--ui-text-muted); }
+.investment-form-complement[open] summary :is(svg,i) { transform: rotate(180deg); }
+.investment-form-complement summary small { display: block; margin-top: 3px; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); font-weight: 450; }
+.investment-form-complement[open] > .investment-field-grid, .investment-form-complement .investment-fieldset { margin-top: var(--ui-layout-gap); }
+
+@container investment-portfolio (min-width: 42rem) {
+    .investment-holdings thead th:nth-child(n+2):nth-child(-n+4),
+    .investment-holding :is(.investment-holding-capital,.investment-holding-position,.investment-holding-variation) { text-align: end; }
+    .privacy-enabled .investment-page :is(.investment-group-metrics, .investment-holdings) [data-sensitive]::after { justify-content: flex-end; }
+}
+@media (hover: hover) {
+    .investment-holding:hover > :is(th, td) { background: color-mix(in srgb, var(--ui-surface-hover) 70%, transparent); }
+}
+@media (min-width: 520px) {
+    .investment-create-form #investment-principal-help { max-width: 33ch; }
+    .investment-create-form .investment-field-grid:has(#investment-principal) { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+}
+@media (max-width: 519px) {
+    .investment-create-form .investment-field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 767px) {
+    .investment-portfolio .investment-heading-actions { margin-inline-start: auto; }
+    .investment-create-drawer {
+        padding: max(var(--ui-layout-gap), env(safe-area-inset-top)) max(var(--ui-layout-gap), env(safe-area-inset-right))
+            max(var(--ui-layout-gap), env(safe-area-inset-bottom)) max(var(--ui-layout-gap), env(safe-area-inset-left));
+    }
+    .investment-classification-band small { flex-basis: 100%; }
+}
+
+@container investment-portfolio (width < 42rem) {
+    .investment-balance-panel { padding: 1.25rem; }
+
+    /* Resumo: o patrimônio ocupa a largura integral e as demais leituras viram
+       blocos rotulados (rótulo acima do valor) em duas colunas; "Valor no
+       Dashboard", quando existe, ganha linha própria. Nenhuma linha divide
+       rótulo e valor, então um valor longo nunca invade o rótulo. */
+    .investment-balance-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas:
+            "total total"
+            "variation capital"
+            "dash dash";
+        gap: 1rem .9rem;
+    }
+    .investment-balance-strip.is-three {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas:
+            "total total"
+            "variation capital";
+    }
+    .investment-balance-strip > [data-investment-indicator="patrimony-total"] { grid-area: total; }
+    .investment-balance-strip > [data-investment-indicator="patrimony-nominal"] { grid-area: variation; }
+    .investment-balance-strip > [data-investment-indicator="dashboard-total"] { grid-area: dash; }
+    .investment-balance-strip > [data-investment-indicator="patrimony-principal"] { grid-area: capital; }
+    .investment-balance-strip > :first-child { padding: 0 0 .85rem; border-bottom: 1px solid var(--ui-border); }
+    .investment-balance-strip dd { overflow-wrap: normal; }
+    .investment-balance-strip dt { font-size: var(--ui-fs-card-subtitle); }
+    /* Tipografia responsiva: o tamanho acompanha a largura do painel para que
+       valores extensos em pt-BR caibam íntegros (R$, sinal e dígitos) em uma
+       única linha; nowrap proíbe quebra dentro do valor monetário. */
+    .investment-balance-strip strong { font-size: clamp(0.9375rem, 4.8cqi, 1.125rem); white-space: nowrap; }
+    .investment-balance-strip > :first-child strong { font-size: clamp(1.625rem, 7.4cqi, 1.875rem); white-space: nowrap; }
+
+    .investment-portfolio-charts { padding: 1rem; }
+    .investment-chart-content.has-ring { grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: .75rem 1rem; }
+
+    .investment-group { padding-inline: 1rem; }
+    .investment-group-row { grid-template-columns: minmax(0, 1fr); }
+    .investment-group-toggle { width: 100%; grid-template-columns: 1rem minmax(0, 1fr) auto; }
+    /* Nome do tipo e quantidade na mesma linha do controle de expansão. */
+    .investment-group-count { grid-column: 3; grid-row: 1; align-self: center; white-space: nowrap; }
+    /* Cabeçalho do grupo: patrimônio em destaque na largura integral;
+       valorização e participação ficam subordinadas, em duas colunas. */
+    .investment-group-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .45rem .9rem;
+        margin-top: .5rem;
+        text-align: start;
+    }
+    .investment-group-metrics > div { display: block; grid-row: auto; }
+    .investment-group-metrics > div:first-child { grid-column: 1 / -1; }
+    .investment-group-metrics dd { font-size: var(--ui-fs-md); overflow-wrap: normal; white-space: nowrap; }
+    .investment-group-metrics > div:first-child dd { margin-top: .15rem; font-size: 1.0625rem; font-weight: 660; }
+
+    /* Registros empilhados: identidade, depois valor atual e valorização
+       (hierarquia principal), então capital e vencimento subordinados. */
+    .investment-holdings, .investment-holdings tbody { display: block; }
+    .investment-holdings colgroup { display: none; }
+    .investment-holdings thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
+    .investment-holding {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas: "name name" "position variation" "capital maturity";
+        position: relative;
+        gap: .7rem .9rem;
+        padding: .9375rem 0;
+        border-top: 1px solid var(--ui-border);
+    }
+    .investment-holding > :is(th, td) { display: block; padding: 0; border: 0; }
+    .investment-holding > :is(.investment-holding-capital, .investment-holding-position, .investment-holding-variation, .investment-holding-maturity) { overflow-wrap: normal; }
+    .investment-holding strong { font-size: clamp(11.5px, 3.7cqi, 13px); white-space: nowrap; }
+    .investment-holding > .investment-holding-name { grid-area: name; min-height: var(--ui-control-height-lg); padding-inline-end: var(--ui-control-height-lg); }
+    .investment-holding-position { grid-area: position; }
+    .investment-holding-variation { grid-area: variation; }
+    .investment-holding-capital { grid-area: capital; }
+    .investment-holding-maturity { grid-area: maturity; }
+    .investment-holding .investment-holding-actions { position: absolute; inset-block-start: .5rem; inset-inline-end: 0; }
+    .investment-mobile-label { display: block; margin-bottom: .15rem; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+    .investment-holding-capital strong, .investment-holding-maturity { color: var(--ui-text-muted); }
+}
+
+/* Acima do layout compacto, o detalhe mantém as três leituras lado a lado;
+   a tipografia acompanha a largura do painel para que um valor extenso caiba
+   íntegro na coluna em vez de quebrar em duas linhas. */
+@container investment-portfolio (min-width: 42rem) {
+    .investment-detail .investment-balance-strip > :first-child strong { font-size: clamp(1.875rem, 4.4cqi, 2.375rem); white-space: nowrap; }
+}
+/* Faixa intermediária do detalhe: três colunas ainda deixariam a valorização
+   estreita demais para valores extensos, então o resumo usa duas colunas com
+   o valor atual em largura integral — sem afetar a listagem. */
+@container investment-portfolio (min-width: 42rem) and (width < 48rem) {
+    .investment-detail .investment-balance-strip.is-three {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas: "total total" "variation capital";
+    }
+    .investment-detail .investment-balance-strip.is-three > [data-investment-indicator="patrimony-total"] { grid-area: total; padding: 0 0 .85rem; border-bottom: 1px solid var(--ui-border); }
+    .investment-detail .investment-balance-strip.is-three > [data-investment-indicator="patrimony-nominal"] { grid-area: variation; }
+    .investment-detail .investment-balance-strip.is-three > [data-investment-indicator="patrimony-principal"] { grid-area: capital; }
+}
+
+@container investment-portfolio (width < 34rem) {
+    /* Cabeçalho da distribuição empilha título e abas, com alvos de toque
+       confortáveis e abas ocupando a largura disponível. */
+    .investment-chart-header { flex-direction: column; align-items: stretch; gap: .55rem; }
+    .investment-chart-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .investment-chart-switch span { min-height: 44px; }
+    /* Gráfico centralizado (160–200px) com o total dentro da rosca; a legenda
+       vem abaixo e o total externo não é duplicado. */
+    .investment-chart-content.has-ring { grid-template-columns: minmax(0, 1fr); }
+    .investment-ring { width: min(100%, clamp(160px, 52cqi, 200px)); }
+    .investment-ring-total strong { font-size: clamp(11.5px, 3.6cqi, 14px); white-space: nowrap; }
+    /* Legenda vira lista: nome à esquerda, valor à direita, participação como
+       linha secundária sob o valor. */
+    .investment-chart-legend thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .investment-chart-legend tbody { display: block; }
+    .investment-chart-legend tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--ui-border); }
+    .investment-chart-legend tr:last-child { border-bottom: 0; }
+    .investment-chart-legend :is(th, td) { padding: .1rem 0; border: 0; }
+    .investment-chart-legend th { grid-column: 1; grid-row: 1; text-align: start; }
+    .investment-chart-legend td:first-of-type { grid-column: 2; grid-row: 1; text-align: end; }
+    .investment-chart-legend td:last-of-type { grid-column: 2; text-align: end; }
+    .investment-chart-legend td:last-of-type:not(:first-of-type) { grid-row: 2; }
+    .investment-chart-legend td strong { font-size: var(--ui-fs-md); }
+    .privacy-enabled .investment-page .investment-chart-legend td[data-sensitive]::after { justify-content: flex-end; }
+    /* Pesquisa e botão de filtros compartilham a primeira linha; o popup de
+       campos abre em coluna única. */
+    .investment-filter-fields { grid-template-columns: minmax(0, 1fr); }
+    .investment-performance-row { grid-template-columns: minmax(0,1fr) auto; }
+    .investment-performance-track { grid-column: 1 / -1; grid-row: 2; }
+    .investment-performance-values { grid-column: 2; grid-row: 1; min-width: 5rem; }
+}
+
+/* Telas estreitas (viewport ≤320px): as leituras secundárias empilham em
+   coluna única, com escala própria para a largura disponível. Acima disso,
+   Valorização e Capital aplicado ficam lado a lado — a tipografia em cqi
+   garante que o valor caiba íntegro na coluna. */
+@container investment-portfolio (width < 21rem) {
+    .investment-balance-panel { padding: 1rem; }
+    .investment-balance-strip {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "total" "variation" "capital" "dash";
+        gap: .8rem;
+    }
+    .investment-balance-strip.is-three { grid-template-columns: minmax(0, 1fr); grid-template-areas: "total" "variation" "capital"; }
+    .investment-balance-strip strong { font-size: clamp(1rem, 5.4cqi, 1.125rem); }
+}
+
+/* As regras mobile do gráfico e da legenda vivem nas container queries de
+   .investment-portfolio (largura real do painel), não em media queries de
+   viewport — assim o mesmo snapshot responde de forma consistente. */
+
+@media (max-width: 420px) {
+    .investment-create-label { display: none; }
+    .investment-create-short { display: inline; }
+    .investment-portfolio .investment-heading-actions { gap: .27rem; }
+    .investment-portfolio .investment-heading-actions .ui-btn--primary { padding-inline: .6rem; }
+}
+
+/* Account-level valuation: shared by the investments drawer. The account
+   editor uses the same primitives inside the settings surface. */
+.investment-evaluation-short { display: none; }
+.investment-account-attention {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 16px;
+    border: 1px solid color-mix(in srgb, var(--ui-warning) 38%, var(--ui-border));
+    border-radius: var(--ui-radius-card);
+    background: color-mix(in srgb, var(--ui-warning) 7%, var(--ui-surface));
+    color: var(--ui-text);
+    font-size: var(--ui-fs-md);
+    line-height: 1.5;
+}
+.investment-account-attention strong { font-weight: 650; }
+.investment-account-attention .ui-btn { flex: 0 0 auto; }
+.investment-accounts-drawer { width: min(760px, 100%); }
+.investment-accounts-list { display: grid; gap: 14px; }
+.investment-account-evaluation-card {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-card);
+    background: var(--ui-surface-raised);
+}
+.investment-account-evaluation-card.is-regularized { border-left: 3px solid var(--ui-success); }
+.investment-account-evaluation-card.is-attention { border-left: 3px solid var(--ui-warning); }
+.investment-account-evaluation-card.is-financial { border-left: 3px solid var(--ui-border-strong); }
+.investment-account-evaluation-card.is-regularized .investment-account-evaluation-head p { color: var(--ui-success); }
+.investment-account-evaluation-card.is-attention .investment-account-evaluation-head p { color: var(--ui-warning); }
+.investment-account-evaluation-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.investment-account-evaluation-head h3 { margin: 0; color: var(--ui-text); font-size: var(--ui-fs-card-title); font-weight: 650; line-height: 1.3; }
+.investment-account-evaluation-head p { margin: 3px 0 0; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+.investment-account-evaluation-source {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: 999px;
+    color: var(--ui-text-muted);
+    font-size: 10.5px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+.investment-account-evaluation-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.investment-account-evaluation-metrics > div { min-width: 0; }
+.investment-account-evaluation-metrics dt { margin: 0; color: var(--ui-text-muted); font-size: 10.5px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; }
+.investment-account-evaluation-metrics dd { margin: 2px 0 0; color: var(--ui-text); font-size: var(--ui-fs-md); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.investment-account-evaluation-note { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); line-height: 1.5; }
+.investment-account-config,
+.investment-account-confirm {
+    border-top: 1px solid var(--ui-border);
+    padding-top: 8px;
+}
+.investment-account-config > summary,
+.investment-account-confirm > summary {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    color: var(--ui-text);
+    font-size: var(--ui-fs-md);
+    font-weight: 650;
+    cursor: pointer;
+    list-style: none;
+}
+.investment-account-config > summary::-webkit-details-marker,
+.investment-account-confirm > summary::-webkit-details-marker { display: none; }
+.investment-account-config > summary::after,
+.investment-account-confirm > summary::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 160ms ease-out;
+}
+.investment-account-config[open] > summary::after,
+.investment-account-confirm[open] > summary::after { transform: rotate(225deg); }
+.investment-account-config[open] > summary,
+.investment-account-confirm[open] > summary { margin-bottom: 8px; }
+.investment-evaluation-form { display: grid; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--ui-border); }
+.investment-evaluation-fieldset { display: grid; gap: 9px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.investment-evaluation-fieldset legend { margin: 0; color: var(--ui-text-muted); font-size: 10.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.investment-evaluation-options { display: grid; gap: 7px; }
+.investment-evaluation-options .investment-confirm-field { align-items: flex-start; padding: 9px 10px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-control); background: var(--ui-surface); min-height: 0; }
+.investment-evaluation-options .investment-confirm-field:has(:checked) { border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 7%, var(--ui-surface)); }
+.investment-evaluation-options .investment-confirm-field:has(:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.investment-evaluation-options .investment-confirm-field > span { display: grid; gap: 2px; }
+.investment-evaluation-options .investment-confirm-field strong { font-size: var(--ui-fs-md); font-weight: 650; }
+.investment-evaluation-options .investment-confirm-field small { color: var(--ui-text-muted); font-size: var(--ui-fs-sm); line-height: 1.4; }
+.investment-evaluation-readonly { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); }
+.cb-v2-account-evaluation { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--ui-border); }
+.cb-v2-account-evaluation-head { display: grid; gap: 3px; }
+.cb-v2-account-evaluation-head h3 { margin: 0; color: var(--ui-text); font-size: var(--ui-fs-card-title); font-weight: 650; }
+.cb-v2-account-evaluation-head p { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); line-height: 1.5; }
+.cb-v2-account-evaluation-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.cb-v2-account-evaluation-metrics > div { min-width: 0; }
+.cb-v2-account-evaluation-metrics dt { margin: 0; color: var(--ui-text-muted); font-size: 10.5px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; }
+.cb-v2-account-evaluation-metrics dd { margin: 2px 0 0; color: var(--ui-text); font-size: var(--ui-fs-md); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cb-v2-account-evaluation-note { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-fs-sm); line-height: 1.5; }
+@media (max-width: 720px) {
+    .investment-evaluation-label { display: none; }
+    .investment-evaluation-short { display: inline; }
+    .investment-account-attention { align-items: flex-start; flex-direction: column; }
+    .investment-account-evaluation-metrics, .cb-v2-account-evaluation-metrics { grid-template-columns: minmax(0, 1fr); }
+    .investment-account-evaluation-head { flex-direction: column; }
+    .investment-accounts-drawer { width: 100%; }
+}
+.investment-account-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    padding: 11px 15px;
+    border: 1px solid color-mix(in srgb, var(--ui-success) 30%, var(--ui-border));
+    border-radius: var(--ui-radius-card);
+    background: color-mix(in srgb, var(--ui-success) 7%, var(--ui-surface));
+    color: var(--ui-text);
+    font-size: var(--ui-fs-md);
+    line-height: 1.5;
+}
+.investment-account-feedback > span { flex: 1; min-width: 0; }
+.investment-feedback-dismiss { display: inline-flex; width: 2rem; height: 2rem; flex: none; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--ui-text-muted); cursor: pointer; }
+.investment-feedback-dismiss:hover { background: var(--ui-surface-raised); color: var(--ui-text); }
+.investment-feedback-dismiss:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.investment-feedback-dismiss svg { width: 16px; height: 16px; }
+.investment-evaluation-pending, .cb-v2-account-evaluation-pending {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    padding-left: 18px;
+    color: var(--ui-text-muted);
+    font-size: var(--ui-fs-sm);
+    line-height: 1.45;
+}
+
+[data-withdrawal-selection-note],
+[data-withdrawal-single-note],
+[data-withdrawal-multiple-note] { margin-top: .85rem; margin-bottom: .8rem; padding-top: .7rem; border-top: 1px solid var(--ui-border); }

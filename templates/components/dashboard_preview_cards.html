@@ -22,14 +22,13 @@
         <button type="button" class="cbp-icon-btn" data-privacy-toggle aria-label="Ocultar valores financeiros"><i data-privacy-icon data-lucide="eye" aria-hidden="true"></i></button>
     </div>
     <div class="cbp-hero-meta">
-        <span class="cbp-chip {{if eq .Balance.TrendDirection "up"}}is-positive{{else if eq .Balance.TrendDirection "down"}}is-negative{{else}}is-neutral{{end}}">{{if eq .Balance.TrendDirection "up"}}↑{{else if eq .Balance.TrendDirection "down"}}↓{{else}}—{{end}} <span data-sensitive>{{.Balance.TrendPercent}}</span></span>
+        <span class="cbp-chip {{if eq .Balance.TrendDirection "up"}}is-positive{{else if eq .Balance.TrendDirection "down"}}is-negative{{else}}is-neutral{{end}}">{{if eq .Balance.TrendDirection "up"}}↑{{else if eq .Balance.TrendDirection "down"}}↓{{else}}—{{end}} {{if eq .Balance.TrendPercent "Indisponível"}}Comparação indisponível{{else}}<span data-sensitive>{{.Balance.TrendPercent}}</span>{{end}}</span>
         <span>em 30 dias</span>
         <button type="button" class="cbp-info-btn" data-f1-info-button aria-expanded="false" aria-controls="cbp-info-real" aria-label="Explicação sobre o saldo total"><i data-lucide="info" aria-hidden="true"></i></button>
     </div>
     <p class="cbp-hero-value{{if .Balance.IsNegative}} is-negative{{end}}">{{if .Balance.RealBalanceAvailable}}<span data-sensitive>R$ {{.Balance.Money.Reais}}{{.Balance.Money.Cents}}</span>{{else}}Indisponível{{end}}</p>
     <div class="cbp-info-panel" id="cbp-info-real" data-f1-info-panel role="note" hidden>
-        <p>Soma do saldo de todas as suas contas. Pode incluir investimentos, que nem sempre podem ser usados na hora.</p>
-        <p>O Saldo Total não é o mesmo que dinheiro disponível para gastar. Investimentos podem ter prazo para resgate.</p>
+        <p>Inclui contas e investimentos ativos. Não é apenas dinheiro disponível para gastar; investimentos podem ter prazo para resgate.</p>
     </div>
     <div class="cbp-invested{{if .BalanceComposition.Available}} cbp-composition{{end}}">
         <div class="cbp-invested-head">
@@ -61,7 +60,7 @@
         <p class="cbp-composition-note">Valores já incluídos no Saldo total, sem soma duplicada.</p>
         <div class="cbp-info-panel" id="cbp-info-invested" data-f1-info-panel role="note" hidden>
             <p>A composição usa as mesmas contas ativas que formam o Saldo total. Investimentos são um subconjunto e não são somados novamente.</p>
-            <p>A posição aplicada conhecida é independente do saldo financeiro e aparece na página de investimentos quando o módulo está habilitado.</p>
+            <p>Nas contas de investimento, “Patrimônio” usa o valor atualizado dos investimentos e “Saldo” usa o saldo registrado na conta.</p>
         </div>
         {{else}}
         {{if .Invested.Available}}
@@ -71,7 +70,7 @@
         {{end}}
         <div class="cbp-info-panel" id="cbp-info-invested" data-f1-info-panel role="note" hidden>
             <p>Soma dos saldos das contas do tipo investimento. Esses valores já estão incluídos no Saldo Total e não são somados novamente.</p>
-            <p>A posição aplicada conhecida é independente do saldo financeiro e aparece na página de investimentos quando o módulo está habilitado.</p>
+            <p>Nas contas de investimento, “Patrimônio” usa o valor atualizado dos investimentos e “Saldo” usa o saldo registrado na conta.</p>
         </div>
         {{end}}
     </div>
@@ -192,8 +191,7 @@
     </div>
     {{if .PreviewAccounts}}
     <ul class="cbp-account-list">
-        {{range $index, $account := .PreviewAccounts}}
-        {{if lt $index 6}}
+        {{range $account := .PreviewAccounts}}
         <li>
             <a class="cbp-account-row" href="/lancamentos?conta={{$account.ID}}">
                 <span class="cbp-account-avatar {{$account.ToneClass}}">
@@ -201,35 +199,14 @@
                 </span>
                 <span class="cbp-account-copy"><strong>{{$account.Name}}</strong><small>{{$account.TypeLabel}}</small></span>
                 <span class="cbp-account-value">
-                    {{if $account.InvestmentPatrimony}}<small>Saldo financeiro</small>{{end}}
+                    {{if $account.ValuationSourceLabel}}<small title="{{$account.ValuationReason}}">{{if eq $account.ValuationSourceLabel "Valor atualizado dos investimentos"}}Patrimônio{{else if eq $account.ValuationSourceLabel "Saldo registrado na conta"}}Saldo{{else}}{{$account.ValuationSourceLabel}}{{end}}</small>{{else if $account.InvestmentPatrimony}}<small>Saldo registrado</small>{{end}}
                     <strong data-sensitive>R$ {{$account.Money.Reais}}{{$account.Money.Cents}}</strong>
-                    <em class="{{if eq $account.TrendDirection "up"}}is-positive{{else if eq $account.TrendDirection "down"}}is-negative{{else}}is-neutral{{end}}" data-sensitive>{{if eq $account.TrendDirection "up"}}↑{{else if eq $account.TrendDirection "down"}}↓{{else}}—{{end}} {{$account.TrendPercent}}</em>
+                    <em class="{{if eq $account.TrendDirection "up"}}is-positive{{else if eq $account.TrendDirection "down"}}is-negative{{else}}is-neutral{{end}}" {{if eq $account.TrendPercent "Indisponível"}}title="Indisponível para comparação em 30 dias"{{else}}data-sensitive{{end}}>{{if eq $account.TrendDirection "up"}}↑{{else if eq $account.TrendDirection "down"}}↓{{else}}—{{end}} {{if eq $account.TrendPercent "Indisponível"}}Sem comparativo{{else}}{{$account.TrendPercent}}{{end}}</em>
                 </span>
             </a>
         </li>
         {{end}}
-        {{end}}
     </ul>
-    {{if gt (len .PreviewAccounts) 6}}
-    <details class="cbp-more">
-        <summary>Ver todas as {{len .PreviewAccounts}} contas</summary>
-        <ul class="cbp-account-list">
-            {{range $index, $account := .PreviewAccounts}}
-            {{if ge $index 6}}
-            <li>
-                <a class="cbp-account-row" href="/lancamentos?conta={{$account.ID}}">
-                    <span class="cbp-account-avatar {{$account.ToneClass}}">
-                        {{if $account.ProviderLogoPath}}<img src="{{assetPath $account.ProviderLogoPath}}" alt="" width="28" height="28" data-avatar-fallback><span class="hidden" data-avatar-text>{{$account.ProviderMark}}</span>{{else if $account.ProviderMark}}{{$account.ProviderMark}}{{else}}CB{{end}}
-                    </span>
-                    <span class="cbp-account-copy"><strong>{{$account.Name}}</strong><small>{{$account.TypeLabel}}</small></span>
-                    <span class="cbp-account-value"><strong data-sensitive>R$ {{$account.Money.Reais}}{{$account.Money.Cents}}</strong><em class="{{if eq $account.TrendDirection "up"}}is-positive{{else if eq $account.TrendDirection "down"}}is-negative{{else}}is-neutral{{end}}" data-sensitive>{{if eq $account.TrendDirection "up"}}↑{{else if eq $account.TrendDirection "down"}}↓{{else}}—{{end}} {{$account.TrendPercent}}</em></span>
-                </a>
-            </li>
-            {{end}}
-            {{end}}
-        </ul>
-    </details>
-    {{end}}
     {{else}}
     <div class="cbp-empty"><i data-lucide="landmark" aria-hidden="true"></i><p>Nenhuma conta cadastrada.</p><a href="/configuracoes/contas">Cadastrar conta</a></div>
     {{end}}
@@ -537,8 +514,8 @@
             {{if $noLimit}}
             <p class="cbp-note">Sem limite definido para esta categoria.</p>
             {{else}}
-            <progress class="cbp-progress cbp-progress--{{.Tone}}" value="{{.Percent}}" max="100" aria-label="{{.CategoryName}}: {{.ToneLabel}}, {{.PercentExact}}% de R$ {{.Limit.Reais}}{{.Limit.Cents}}">{{.PercentExact}}%</progress>
-            <div class="cbp-goal-meta"><span>{{.ToneLabel}}</span><strong aria-hidden="true" data-sensitive>{{.PercentExact}}%</strong></div>
+            <progress class="cbp-progress cbp-progress--{{.Tone}}" value="{{.Percent}}" max="100" aria-label="{{.CategoryName}}: {{.ToneLabel}}, {{.PercentDisplay}}% de R$ {{.Limit.Reais}}{{.Limit.Cents}}">{{.PercentDisplay}}%</progress>
+            <div class="cbp-goal-meta"><span>{{.ToneLabel}}</span><strong aria-hidden="true" data-sensitive>{{.PercentDisplay}}%</strong></div>
             {{end}}
         </div>
         {{end}}

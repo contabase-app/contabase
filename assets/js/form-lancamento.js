@@ -672,6 +672,8 @@
 
         if (isBusiness) {
             text = 'Data de competência';
+        } else if (ns.isEditPaymentActive()) {
+            text = 'Data de pagamento';
         } else if (type === 'transferencia') {
             text = 'Data da transferência';
         } else if (explicitDueDiffers) {
@@ -700,6 +702,121 @@
         return parts[2] + '/' + parts[1] + '/' + parts[0];
     }
 
+    function paymentToday(timeZone, renderDate) {
+        if (!timeZone) return renderDate;
+        try {
+            var parts = new Intl.DateTimeFormat('en', {
+                timeZone: timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+            }).formatToParts(new Date());
+            var date = {};
+            parts.forEach(function(part) { date[part.type] = part.value; });
+            return date.year + '-' + date.month + '-' + date.day;
+        } catch (err) {
+            if (!(err instanceof RangeError)) throw err;
+            return renderDate;
+        }
+    }
+
+    function canSetEditPaymentDate(typeInput, originTypeInput) {
+        return typeInput && (typeInput.value === 'receita' || typeInput.value === 'despesa') &&
+            !isCardOriginType(originTypeInput && originTypeInput.value);
+    }
+
+    // Single visible date field: while pending, the existing date component
+    // shows the due date; confirming the payment reuses that same field,
+    // relabels it as the payment date and keeps the original due date in an
+    // internal dataset so the backend contracts stay untouched.
+    function editPaymentDateField(form) {
+        if (form && form.dataset.isBusiness === 'true') {
+            return document.getElementById('dueDateInput');
+        }
+        return document.getElementById('dataLancamento');
+    }
+
+    ns.isEditPaymentActive = function() {
+        var paymentInput = document.getElementById('editPaymentDate');
+        return Boolean(paymentInput && paymentInput.dataset.active === 'true');
+    };
+
+    function deactivateEditPayment(paymentInput, field) {
+        paymentInput.dataset.active = 'false';
+        paymentInput.value = '';
+        if (field) {
+            if (field.dataset.editOriginalDate) {
+                field.value = field.dataset.editOriginalDate;
+                delete field.dataset.editOriginalDate;
+            }
+            field.required = false;
+        }
+        if (ns.syncDateLabel) ns.syncDateLabel();
+        var dueLabel = document.getElementById('dueDateInputLabel');
+        if (dueLabel) dueLabel.textContent = 'Data de vencimento';
+        var dueSection = document.getElementById('dueDateSection');
+        var statusInput = document.getElementById('statusPagamentoHidden');
+        if (dueSection && statusInput) {
+            var hideDue = statusInput.value !== 'pending';
+            dueSection.classList.toggle('hidden', hideDue);
+            dueSection.setAttribute('aria-hidden', hideDue ? 'true' : 'false');
+        }
+    }
+
+    ns.reconcileEditPaymentState = function() {
+        var paymentInput = document.getElementById('editPaymentDate');
+        if (!paymentInput) return false;
+        var form = document.getElementById('lancamento-form');
+        var field = editPaymentDateField(form);
+        if (!field) return false;
+        var statusInput = document.getElementById('statusPagamentoHidden');
+        var typeInput = document.getElementById('tipoLancamento');
+        var originTypeInput = document.getElementById('origemTipo');
+        var active = paymentInput.dataset.active === 'true';
+        if (active && (!canSetEditPaymentDate(typeInput, originTypeInput) || !statusInput || statusInput.value !== 'paid')) {
+            deactivateEditPayment(paymentInput, field);
+            active = false;
+        }
+        if (active) paymentInput.value = field.value;
+        return active;
+    };
+
+    ns.activateEditPayment = function() {
+        var paymentInput = document.getElementById('editPaymentDate');
+        if (!paymentInput) return;
+        var typeInput = document.getElementById('tipoLancamento');
+        var originTypeInput = document.getElementById('origemTipo');
+        if (!canSetEditPaymentDate(typeInput, originTypeInput)) return;
+        var form = document.getElementById('lancamento-form');
+        var field = editPaymentDateField(form);
+        if (!field) return;
+        if (!field.dataset.editOriginalDate) field.dataset.editOriginalDate = field.value;
+        var dateInput = document.getElementById('dataLancamento');
+        var todayCivil = dateInput ? dateInput.dataset.todayCivil || '' : '';
+        field.value = paymentToday(paymentInput.dataset.paymentTimezone, todayCivil);
+        field.required = true;
+        paymentInput.dataset.active = 'true';
+        paymentInput.value = field.value;
+    };
+
+    // The single date field carries the payment date while the confirmation
+    // mode is active. The original due/competence value is restored into the
+    // request right before htmx sends it, keeping the backend contract
+    // (data/due_date unchanged + payment_date) without ever duplicating the
+    // visible date in the UI.
+    ns.applyEditPaymentSwap = function(event) {
+        var form = event && event.target;
+        if (!form || form.id !== 'lancamento-form') return;
+        var params = event.detail && event.detail.parameters;
+        if (!params || typeof params.set !== 'function') return;
+        if (!ns.reconcileEditPaymentState()) return;
+        var field = editPaymentDateField(form);
+        if (!field || !field.dataset.editOriginalDate) return;
+        params.set('payment_date', field.value);
+        if (form.dataset.isBusiness === 'true') {
+            params.set('due_date', field.dataset.editOriginalDate);
+        } else {
+            params.set('data', field.dataset.editOriginalDate);
+        }
+    };
+
     ns.updatePaymentScheduleNotice = function() {
         var notice = document.getElementById('paymentScheduleNotice');
         if (!notice) return;
@@ -710,23 +827,30 @@
         var typeInput = document.getElementById('tipoLancamento');
         var originIDInput = document.getElementById('origemContaId');
         var originTypeInput = document.getElementById('origemTipo');
-        var dateValue = dateInput ? dateInput.value : '';
+        var paymentInput = document.getElementById('editPaymentDate');
+        var paymentActive = Boolean(paymentInput) && ns.reconcileEditPaymentState();
+        var paymentField = paymentActive ? editPaymentDateField(form) : null;
+        var dateValue = paymentField ? paymentField.value : (dateInput ? dateInput.value : '');
         var todayCivil = dateInput ? dateInput.dataset.todayCivil || '' : '';
-        var isIncomeOrExpense = typeInput && (typeInput.value === 'receita' || typeInput.value === 'despesa');
-        var isEligibleAccount = !originTypeInput || originTypeInput.value !== 'cartao';
+        var eligible = canSetEditPaymentDate(typeInput, originTypeInput);
         var paymentIntentChanged = true;
 
-        if (form && form.dataset.isEdit === 'true') {
+        if (form && form.dataset.isEdit === 'true' && !paymentActive) {
             paymentIntentChanged = form.dataset.initialStatus !== 'paid' ||
                 form.dataset.initialDate !== dateValue ||
                 form.dataset.initialType !== (typeInput ? typeInput.value : '') ||
                 form.dataset.initialOriginId !== (originIDInput ? originIDInput.value : '');
         }
 
+        if (paymentActive) {
+            todayCivil = paymentToday(paymentInput.dataset.paymentTimezone, todayCivil);
+            paymentIntentChanged = true;
+        }
+
         var shouldShow = Boolean(
             dateValue && todayCivil && dateValue > todayCivil &&
             statusInput && statusInput.value === 'paid' &&
-            isIncomeOrExpense && isEligibleAccount && paymentIntentChanged
+            eligible && paymentIntentChanged
         );
 
         notice.classList.toggle('hidden', !shouldShow);
@@ -743,6 +867,7 @@
         var hidden = document.getElementById('statusPagamentoHidden');
         if (!hidden) return;
         var isPaid = hidden.value !== 'pending';
+        var paymentActive = ns.reconcileEditPaymentState();
 
         var btn = document.getElementById('statusPagamentoBtn');
         if (btn) {
@@ -763,8 +888,13 @@
 
         var dueSection = document.getElementById('dueDateSection');
         if (dueSection) {
-            dueSection.classList.toggle('hidden', isPaid);
-            dueSection.setAttribute('aria-hidden', isPaid ? 'true' : 'false');
+            var hideDue = isPaid && !paymentActive;
+            dueSection.classList.toggle('hidden', hideDue);
+            dueSection.setAttribute('aria-hidden', hideDue ? 'true' : 'false');
+        }
+        var dueLabel = document.getElementById('dueDateInputLabel');
+        if (dueLabel) {
+            dueLabel.textContent = paymentActive ? 'Data de pagamento' : 'Data de vencimento';
         }
 
         if (ns.syncDateLabel) ns.syncDateLabel();
@@ -780,15 +910,17 @@
 
     ns.initPaymentStatusControls = function(root) {
         var btn = findInRoot(root, '#statusPagamentoBtn');
+        var dateInput = findInRoot(root, '#dataLancamento');
         if (btn && btn.dataset.paymentStatusEnhanced !== 'true') {
             btn.dataset.paymentStatusEnhanced = 'true';
             btn.addEventListener('click', function() {
                 var hidden = findInRoot(root, '#statusPagamentoHidden');
-                ns.applyPaymentStatus(hidden && hidden.value === 'pending');
+                var markPaid = hidden && hidden.value === 'pending';
+                if (markPaid) ns.activateEditPayment();
+                ns.applyPaymentStatus(markPaid);
             });
         }
 
-        var dateInput = findInRoot(root, '#dataLancamento');
         if (dateInput && dateInput.dataset.paymentDateEnhanced !== 'true') {
             dateInput.dataset.paymentDateEnhanced = 'true';
             dateInput.addEventListener('change', function(e) {
@@ -799,6 +931,20 @@
                     }
                 }
             });
+        }
+
+        var paymentInput = findInRoot(root, '#editPaymentDate');
+        if (paymentInput) {
+            var form = findInRoot(root, '#lancamento-form');
+            var field = form && form.dataset.isBusiness === 'true'
+                ? findInRoot(root, '#dueDateInput')
+                : dateInput;
+            if (field && field.dataset.editPaymentSyncEnhanced !== 'true') {
+                field.dataset.editPaymentSyncEnhanced = 'true';
+                field.addEventListener('input', function() {
+                    if (ns.reconcileEditPaymentState()) ns.updatePaymentScheduleNotice();
+                });
+            }
         }
     };
 
@@ -2078,5 +2224,12 @@
         if (!e.detail || !e.detail.target) return;
         if (e.detail.target.id !== 'bottom-sheet-container') return;
         focusValorInput(e.detail.target);
+    });
+
+    // A single visible date field backs the edit-payment confirmation: the
+    // request payload is swapped right before htmx sends it so the backend
+    // keeps receiving the original competence/due date plus payment_date.
+    document.body.addEventListener('htmx:configRequest', function(event) {
+        ns.applyEditPaymentSwap(event);
     });
 })();

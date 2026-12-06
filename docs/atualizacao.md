@@ -47,7 +47,7 @@ Ele não se aplica a instalações Source Bootstrap.
 - **Dispatcher Beta 7:** no modo Docker, executa o updater presente no checkout e repassa a versão explícita em `CONTABASE_VERSION`. Com uma versão explícita, seleciona `pinned`; não autentica completamente o bundle antes de executar o helper. Esse é o contrato legado da transição para a Beta 8.
 - A validação da origem e da identidade da tag feita **dentro do helper já iniciado** não equivale à autenticação do bundle antes da execução. A chamada direta do helper também não oferece as garantias do dispatcher Beta 8.
 
-A Beta 10 mantém o mesmo dispatcher autenticado introduzido na Beta 8. Como o comentário do dispatcher afirma, uma versão explícita precisa estar autorizada pelo canal ou pelo catálogo `releases-v1.json`; até a promoção do canal, `sudo contabase-update v1.0.0-beta.10` falha fechado, sem alterar a instalação.
+A Beta 11 mantém o mesmo dispatcher autenticado introduzido na Beta 8. Como o comentário do dispatcher afirma, uma versão explícita precisa estar disponível no canal ou no catálogo `releases-v1.json`; sem essa confirmação, `sudo contabase-update v1.0.0-beta.11` falha fechado, sem alterar a instalação.
 
 O checkout da tag Beta 8 troca os scripts locais, mas não substitui por si só o comando instalado em `/usr/local/bin/contabase-update`. O dispatcher Beta 8 é reinstalado ao final de uma atualização concluída com sucesso.
 
@@ -389,6 +389,18 @@ A atualização não deve:
 - reativar uma conta legada com senha pública.
 
 Se precisar restaurar backup, faça isso manualmente e com cuidado.
+
+## Beta 11: patrimônio de investimentos e schema 84
+
+A atualização para `v1.0.0-beta.11` aplica a migration 84 (`investment_patrimony_integration`) uma vez na inicialização quando o banco está no schema 83.
+
+- De `v1.0.0-beta.10`, `v1.0.0-beta.9` ou `v1.0.0-beta.8` (schema 83): somente a migration 84 é aplicada uma vez, com backup pré-migration verificável.
+- De `v1.0.0-beta.7` (schema 82): as migrations 83 e 84 são aplicadas uma vez.
+- A migration adiciona `accounts.investment_valuation_source`, `investment_account_coverage_confirmations` e `investment_valuation_closures`, com triggers append-only. Ela não reescreve tipos, saldos, posições, aportes, resgates ou lançamentos existentes.
+- Os tipos de investimento predefinidos, personalizados e legados permanecem iguais após a atualização e podem ser reclassificados manualmente na edição, sem efeito financeiro.
+- Posições manuais da Beta 10 sem fechamento de operações são reconhecidas pela leitura quando não há operação na mesma data; aportes anteriores já representados são automáticos e aportes posteriores ajustam o valor. Operações na mesma data ou registradas retroativamente exigem confirmação explícita, sem criação de evidência fictícia.
+- A posição individual e a distribuição por tipo aparecem mesmo antes da conferência dos investimentos da conta; o Dashboard mantém o saldo registrado na conta até a confirmação e não soma as duas bases.
+- Faça backup antes de atualizar. Não há down migration: o rollback exige restaurar o snapshot anterior à migration e descarta as gravações posteriores ao backup.
 
 ## Beta 10: permissões e preflight antes da troca de runtime
 

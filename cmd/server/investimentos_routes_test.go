@@ -105,12 +105,60 @@ func TestInvestimentosFeatureGateOffHidesRoutesAndNavigationWithoutChangingData(
 	}
 }
 
+func TestInvestimentosCoverageAndSourceRoutes(t *testing.T) {
+	h := newInvestimentosRoutesHarness(t)
+	id := h.create(t, "Lote cobertura")
+	candidate, err := services.CandidateAccountCoverage(context.Background(), h.db, "workspace-rbac", "inv-a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{
+		"coverage_token": {candidate.Token},
+		"request_id":     {uuid.NewString()},
+		"confirm":        {"1"},
+	}
+	rr := h.request(t, "POST", "/investimentos/"+id+"/cobertura", h.admin, form, true, true)
+	requireInvestimentosStatus(t, rr, http.StatusOK)
+	if rr.Header().Get("HX-Refresh") != "true" {
+		t.Fatalf("coverage HTMX refresh=%q", rr.Header().Get("HX-Refresh"))
+	}
+	var count int
+	if err := h.db.QueryRow(`SELECT COUNT(*) FROM investment_account_coverage_confirmations WHERE workspace_id='workspace-rbac' AND account_id='inv-a'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("coverage route rows=%d err=%v", count, err)
+	}
+	rr = h.request(t, "POST", "/investimentos/"+id+"/fonte", h.admin, url.Values{"source": {"FINANCIAL"}}, true, true)
+	requireInvestimentosStatus(t, rr, http.StatusOK)
+	if rr.Header().Get("HX-Refresh") != "true" {
+		t.Fatalf("source HTMX refresh=%q", rr.Header().Get("HX-Refresh"))
+	}
+	var source string
+	if err := h.db.QueryRow(`SELECT COALESCE(investment_valuation_source,'') FROM accounts WHERE id='inv-a'`).Scan(&source); err != nil || source != services.InvestmentValuationSourceFinancial {
+		t.Fatalf("source route=%q err=%v", source, err)
+	}
+}
+
 func investimentosRouteForm() url.Values {
 	return url.Values{"account_id": {"inv-a"}, "name": {"Lote HTTP A"}, "institution": {"Banco A"}, "kind": {"CDB"}, "principal_amount": {"1000,00"}, "request_id": {uuid.NewString()}, "tax_regime": {"IR_REGRESSIVO"}, "applied_date": {"2026-01-15"}, "yield_note": {"100% CDI"}}
 }
 
 func (h *investimentosRoutesHarness) request(t *testing.T, method, path, session string, form url.Values, csrf, hx bool) *httptest.ResponseRecorder {
 	t.Helper()
+	if method == http.MethodPost && strings.HasSuffix(path, "/valuations") && form != nil && form.Get("prior_operations_token") == "" {
+		trimmed := strings.TrimPrefix(path, "/investimentos/")
+		if investmentID, _, ok := strings.Cut(trimmed, "/"); ok && investmentID != "" {
+			workspaces := []string{h.base.WorkspaceID, "workspace-rbac", "workspace-b"}
+			for _, workspace := range workspaces {
+				if workspace == "" {
+					continue
+				}
+				token, err := services.OperationsTokenForDecision(context.Background(), h.db, workspace, investmentID, time.Now())
+				if err == nil && token != "" {
+					form.Set("prior_operations_token", token)
+					break
+				}
+			}
+		}
+	}
 	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if session != "" {
@@ -127,6 +175,15 @@ func (h *investimentosRoutesHarness) request(t *testing.T, method, path, session
 	rr := httptest.NewRecorder()
 	h.mux.ServeHTTP(rr, req)
 	return rr
+}
+
+func mustOperationsToken(t *testing.T, h *investimentosRoutesHarness, workspace, investmentID string) string {
+	t.Helper()
+	token, err := services.OperationsTokenForDecision(context.Background(), h.db, workspace, investmentID, time.Now())
+	if err != nil || token == "" {
+		t.Fatalf("operations token: %q %v", token, err)
+	}
+	return token
 }
 
 func requireInvestimentosStatus(t *testing.T, rr *httptest.ResponseRecorder, want int) {
@@ -348,8 +405,8 @@ func TestInvestimentosRoutesFiltersAndRealTemplates(t *testing.T) {
 	}
 	rr := h.request(t, "GET", "/investimentos/"+active, h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
-	if !strings.Contains(rr.Body.String(), "Sem posição registrada") || !strings.Contains(rr.Body.String(), "R$ 1.000,00") {
-		t.Fatal("principal fallback missing")
+	if !strings.Contains(rr.Body.String(), "Você ainda não informou o valor atual desta aplicação.") || !strings.Contains(rr.Body.String(), "R$ 1.000,00") || strings.Contains(rr.Body.String(), "Último valor informado: Sem valor registrado") {
+		t.Fatal("principal fallback missing or redundant no-position caption rendered")
 	}
 	editForm := regexp.MustCompile(`(?s)<form[^>]*action="/investimentos/` + regexp.QuoteMeta(active) + `/editar"[^>]*>.*?</form>`).FindString(rr.Body.String())
 	if editForm == "" || !strings.Contains(editForm, `name="name"`) {
@@ -363,7 +420,7 @@ func TestInvestimentosRoutesFiltersAndRealTemplates(t *testing.T) {
 	h.exec(t, `INSERT INTO investment_valuations (id,workspace_id,investment_id,valuation_date,amount_cents,created_by,created_at) VALUES ('v1','workspace-rbac',?,'2026-02-01',110000,'admin-user',200)`, active)
 	rr = h.request(t, "GET", "/investimentos/"+active, h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
-	if strings.Contains(rr.Body.String(), "Sem posição registrada") || !strings.Contains(rr.Body.String(), "R$ 1.100,00") || !strings.Contains(rr.Body.String(), `datetime="2026-02-01">01/02/2026</time>`) {
+	if strings.Contains(rr.Body.String(), "Sem valor registrado") || !strings.Contains(rr.Body.String(), "R$ 1.100,00") || !strings.Contains(rr.Body.String(), `datetime="2026-02-01">01/02/2026</time>`) {
 		t.Fatal("valuation not rendered")
 	}
 	rr = h.request(t, "GET", "/investimentos", h.admin, nil, false, false)
@@ -408,7 +465,7 @@ func TestInvestimentosRoutesFiltersAndRealTemplates(t *testing.T) {
 	b := h.session(t, "admin-user", "workspace-b")
 	rr = h.request(t, "GET", "/investimentos", b, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
-	if !strings.Contains(rr.Body.String(), "Nenhum investimento neste filtro") {
+	if !strings.Contains(rr.Body.String(), "Nenhuma aplicação encontrada") {
 		t.Fatal("empty state missing")
 	}
 }
@@ -424,18 +481,15 @@ func TestInvestimentosDetailPatrimonialDifference(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			id := h.create(t, tc.name)
-			h.exec(t, `INSERT INTO investment_valuations (id,workspace_id,investment_id,valuation_date,amount_cents,created_by,created_at) VALUES (?, 'workspace-rbac', ?, ?, ?, 'admin-user', 200)`, "val-"+tc.name, id, tc.date, tc.amount)
+			requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/valuations", h.admin, url.Values{"valuation_date": {tc.date}, "amount_cents": {tc.amount}}, true, false), 303)
 			rr := h.request(t, "GET", "/investimentos/"+id, h.admin, nil, false, false)
 			requireInvestimentosStatus(t, rr, 200)
 			body := html.UnescapeString(rr.Body.String())
 			visibleDate := tc.date[8:10] + "/" + tc.date[5:7] + "/" + tc.date[:4]
-			for _, want := range []string{tc.gain, "Posição em ", "Diferença patrimonial"} {
+			for _, want := range []string{tc.gain, tc.percent, "Valor atual", "Valorização"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("missing %q", want)
 				}
-			}
-			if strings.Contains(body, tc.percent) {
-				t.Fatal("position difference presented as a return percentage")
 			}
 			dateTime := regexp.MustCompile(`(?is)<time\b([^>]*)>(.*?)</time>`)
 			dateFound := false
@@ -448,7 +502,7 @@ func TestInvestimentosDetailPatrimonialDifference(t *testing.T) {
 			if !dateFound {
 				t.Fatalf("missing semantic date: datetime=%q visible=%q", tc.date, visibleDate)
 			}
-			if strings.Contains(body, "NaN%") || strings.Contains(body, "Inf%") || strings.Contains(body, "Sem posição registrada") {
+			if strings.Contains(body, "NaN%") || strings.Contains(body, "Inf%") || strings.Contains(body, "Sem valor registrado") {
 				t.Fatal("invalid return state")
 			}
 			if tc.tone != "" && !strings.Contains(body, tc.tone) {
@@ -459,10 +513,13 @@ func TestInvestimentosDetailPatrimonialDifference(t *testing.T) {
 	id := h.create(t, "fallback")
 	rr := h.request(t, "GET", "/investimentos/"+id, h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
-	for _, want := range []string{"Total de compras realizadas", "Sem posição registrada", "Sem valor patrimonial conhecido", "Indisponível"} {
+	for _, want := range []string{"Capital aplicado", "Você ainda não informou o valor atual desta aplicação.", "Estimativa inicial pelo principal", "Indisponível"} {
 		if !strings.Contains(rr.Body.String(), want) {
 			t.Fatalf("fallback missing %q", want)
 		}
+	}
+	if strings.Contains(rr.Body.String(), "Último valor informado: Sem valor registrado") {
+		t.Fatal("redundant no-position caption rendered")
 	}
 	if strings.Contains(rr.Body.String(), "Posição em ") {
 		t.Fatal("fallback invented valuation date")
@@ -682,10 +739,13 @@ func TestInvestimentosValuationRenderedFormAndHistory(t *testing.T) {
 	if match == "" {
 		t.Fatal("ATIVA valuation form missing")
 	}
-	for _, want := range []string{`method="post"`, `hx-post="/investimentos/` + id + `/valuations"`, `hx-swap="none"`, `hx-indicator="#htmx-indicator"`, `name="valuation_date"`, `name="amount"`, `type="text"`, `inputmode="decimal"`, `data-investment-money="zero"`, `min="2026-01-15"`} {
+	for _, want := range []string{`method="post"`, `hx-post="/investimentos/` + id + `/valuations"`, `hx-swap="none"`, `hx-indicator="#htmx-indicator"`, `name="prior_operations_token"`, `name="valuation_date"`, `name="amount"`, `type="text"`, `inputmode="decimal"`, `data-investment-money="zero"`, `min="2026-01-15"`} {
 		if !strings.Contains(match, want) {
 			t.Fatalf("form missing %s", want)
 		}
+	}
+	if regexp.MustCompile(`value="[^"]+\|true" selected`).MatchString(match) {
+		t.Fatal("ambiguous operation was silently preselected as included")
 	}
 	for _, forbidden := range []string{"workspace_id", "investment_id", "created_by", "updated_by", "status", "archived_at", "redeemed_by"} {
 		if strings.Contains(match, `name="`+forbidden+`"`) {
@@ -701,6 +761,7 @@ func TestInvestimentosValuationRenderedFormAndHistory(t *testing.T) {
 	form.Del("amount_cents")
 	form.Set("amount", "R$ 1.100,00")
 	form.Set("csrf_token", token[1])
+	form.Set("prior_operations_token", mustOperationsToken(t, h, "workspace-rbac", id))
 	req := httptest.NewRequest("POST", "/investimentos/"+id+"/valuations", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: h.admin})
@@ -710,7 +771,7 @@ func TestInvestimentosValuationRenderedFormAndHistory(t *testing.T) {
 	requireInvestimentosStatus(t, rr, 303)
 	rr = h.request(t, "GET", "/investimentos/"+id, h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
-	if strings.Contains(rr.Body.String(), "Sem posição registrada") || !strings.Contains(rr.Body.String(), "R$ 1.100,00") {
+	if strings.Contains(rr.Body.String(), "Sem valor registrado") || !strings.Contains(rr.Body.String(), "R$ 1.100,00") {
 		t.Fatal("detail current value not updated")
 	}
 	h.exec(t, `UPDATE investments SET status='RESGATADA', redeemed_date='2026-02-01', redeemed_by='admin-user' WHERE id=?`, id)
@@ -719,9 +780,14 @@ func TestInvestimentosValuationRenderedFormAndHistory(t *testing.T) {
 	if strings.Contains(rr.Body.String(), `hx-post="/investimentos/`+id+`/valuations"`) || strings.Contains(rr.Body.String(), `name="amount"`) || strings.Contains(rr.Body.String(), `name="amount_cents"`) {
 		t.Fatal("RESGATADA has valuation form")
 	}
-	table := regexp.MustCompile(`(?s)<table.*?</table>`).FindString(rr.Body.String())
-	if !strings.Contains(table, `datetime="2026-02-01">01/02/2026</time>`) || !strings.Contains(table, "R$ 1.100,00") || strings.Contains(table, "<input") || strings.Contains(table, "<button") || strings.Contains(table, "hx-post") {
-		t.Fatalf("history not read-only: %s", table)
+	// Com uma única posição a evolução é compacta e não usa tabela; o
+	// histórico continua somente leitura em ambos os estados.
+	historyBlock := regexp.MustCompile(`(?s)<table.*?</table>`).FindString(rr.Body.String())
+	if historyBlock == "" {
+		historyBlock = regexp.MustCompile(`(?s)<div class="investment-evolution-latest">.*?</div>`).FindString(rr.Body.String())
+	}
+	if !strings.Contains(historyBlock, `datetime="2026-02-01">01/02/2026</time>`) || !strings.Contains(historyBlock, "R$ 1.100,00") || strings.Contains(historyBlock, "<input") || strings.Contains(historyBlock, "<button") || strings.Contains(historyBlock, "hx-post") {
+		t.Fatalf("history not read-only: %s", historyBlock)
 	}
 }
 
@@ -880,7 +946,7 @@ func TestInvestimentosLifecycleRenderedFormsHistoryAndFilters(t *testing.T) {
 			if !strings.Contains(body, stateLabel) || !strings.Contains(body, "R$ 1.200,00") {
 				t.Fatal("redeemed detail missing")
 			}
-			for _, want := range []string{`Posição em <time datetime="2026-02-01">01/02/2026</time>`, "+ R$ 200,00", "Diferença patrimonial", "Em relação ao total de compras"} {
+			for _, want := range []string{`<time datetime="2026-02-01">01/02/2026</time>`, "+ R$ 200,00", "Valorização no encerramento", "Em relação ao capital aplicado"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("redeemed summary missing %q", want)
 				}
@@ -888,13 +954,18 @@ func TestInvestimentosLifecycleRenderedFormsHistoryAndFilters(t *testing.T) {
 			if strings.Contains(body, "+20,00%") || strings.Contains(body, "NaN%") || strings.Contains(body, "Inf%") {
 				t.Fatal("patrimonial difference presented as an unsupported return percentage")
 			}
-			table := regexp.MustCompile(`(?s)<table.*?</table>`).FindString(body)
-			if !strings.Contains(table, `datetime="2026-02-01">01/02/2026</time>`) || !strings.Contains(table, "R$ 1.200,00") {
+			// Uma única posição final usa o estado compacto da evolução, sem
+			// tabela; o histórico renderizado segue idêntico após arquivar.
+			historyBlock := regexp.MustCompile(`(?s)<table.*?</table>`).FindString(body)
+			if historyBlock == "" {
+				historyBlock = regexp.MustCompile(`(?s)<div class="investment-evolution-latest">.*?</div>`).FindString(body)
+			}
+			if !strings.Contains(historyBlock, `datetime="2026-02-01">01/02/2026</time>`) || !strings.Contains(historyBlock, "R$ 1.200,00") {
 				t.Fatal("final history missing")
 			}
 			if state == "RESGATADA" {
-				history = table
-			} else if table != history {
+				history = historyBlock
+			} else if historyBlock != history {
 				t.Fatal("archive changed rendered history")
 			}
 		}
@@ -947,7 +1018,15 @@ func TestInvestimentosLifecycleRenderedFormsHistoryAndFilters(t *testing.T) {
 		rr := h.request(t, "GET", "/investimentos?status="+filter, h.admin, nil, false, false)
 		requireInvestimentosStatus(t, rr, 200)
 		want := filter == "ARQUIVADAS" || filter == "TODAS"
-		hasLink := strings.Contains(rr.Body.String(), `href="`+base+`"`) || strings.Contains(rr.Body.String(), `href="`+base+`?`)
+		body := rr.Body.String()
+		list := body
+		if start := strings.Index(body, `id="investment-list"`); start >= 0 {
+			list = body[start:]
+			if end := strings.Index(list, `</section>`); end >= 0 {
+				list = list[:end]
+			}
+		}
+		hasLink := strings.Contains(list, `href="`+base+`"`) || strings.Contains(list, `href="`+base+`?`)
 		if hasLink != want {
 			t.Fatalf("filter %s visibility", filter)
 		}

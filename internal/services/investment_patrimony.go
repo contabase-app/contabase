@@ -177,7 +177,7 @@ func readInvestmentPatrimonyPosition(ctx context.Context, tx *sql.Tx, inv models
 	valuation, err := scanValuation(func(dest ...any) error {
 		return tx.QueryRowContext(ctx, `SELECT id, workspace_id, investment_id, valuation_date, amount_cents,
 			created_by, created_at, updated_by, updated_at FROM investment_valuations
-			WHERE workspace_id = ? AND investment_id = ? ORDER BY valuation_date DESC, id DESC LIMIT 1`, inv.WorkspaceID, inv.ID).Scan(dest...)
+			WHERE workspace_id = ? AND investment_id = ? AND valuation_date <= ? ORDER BY valuation_date DESC, id DESC LIMIT 1`, inv.WorkspaceID, inv.ID, civilToday()).Scan(dest...)
 	})
 	var valuations []models.InvestmentValuation
 	if err == nil {

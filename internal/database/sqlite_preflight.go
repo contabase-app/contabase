@@ -250,6 +250,11 @@ func sqlite79Inspect(q sqlite79Reader) (int, error) {
 		if version < 82 && strings.Contains(o.name, "reversal82") {
 			return 0, fmt.Errorf("partial SQLite reversal operability schema without marker 82")
 		}
+		if version < 84 && (o.name == "investment_account_coverage_confirmations" || o.name == "investment_valuation_closures" ||
+			strings.Contains(o.name, "coverage84") || strings.Contains(o.name, "closure84") ||
+			strings.Contains(strings.ToLower(o.ddl), "investment_valuation_source")) {
+			return 0, fmt.Errorf("partial SQLite investment patrimony schema without marker 84")
+		}
 	}
 	if len(objects) == 0 {
 		return 0, sqlite79Integrity(q)
@@ -324,6 +329,11 @@ func sqlite79Inspect(q sqlite79Reader) (int, error) {
 			return 0, err
 		}
 		if err := validateRecordCancellation81Receipts(q); err != nil {
+			return 0, err
+		}
+	}
+	if version >= 84 {
+		if err := validateInvestmentPatrimony84Structure(q); err != nil {
 			return 0, err
 		}
 	}

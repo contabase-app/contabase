@@ -3,13 +3,107 @@
 Este documento é o índice principal das notas de lançamento do ContaBase.
 Para o histórico técnico detalhado, consulte o [CHANGELOG.md](CHANGELOG.md).
 
+## ContaBase v1.0.0-beta.11
+
+A Beta 11 integra o patrimônio das contas de investimento ao Dashboard e ao módulo de Investimentos. O Dashboard passa a usar uma única avaliação efetiva por conta, com fonte identificada e fallback explícito quando a conferência não permite usar o valor atualizado dos investimentos. A carteira ganha indicadores consolidados, distribuição por conta e por tipo, filtros, agrupamentos e ações rápidas, além do acabamento visual e responsivo.
+
+A integração é patrimonial e não financeira: posições, valorizações e fechamentos não criam receita, despesa, transferência ou movimentação de saldo. `accounts.current_balance` permanece a fonte financeira operacional. Dashboard e Investimentos usam o mesmo resolvedor, então o valor efetivo de cada conta é o mesmo nas duas telas.
+
+**Destaques**
+
+- **Preferência e conferência por conta:** `PATRIMONY` é o padrão; `FINANCIAL` é uma escolha explícita. A confirmação dos investimentos é append-only, com evidência canônica, token, data efetiva e autoria.
+- **Valor ajustado:** aportes elegíveis, estornos e resgates conciliados entram na avaliação sem reescrever a posição selada. Cada fechamento registra as decisões das operações e o token de concorrência.
+- **Posições legadas reconhecidas:** posições importadas da Beta 10 sem fechamento permanecem utilizáveis quando a avaliação é comprovável. Operações anteriores já representadas são automáticas, aportes posteriores ajustam o valor e apenas mesma data ou retroativos exigem confirmação.
+- **Fallback identificado:** quando a conferência não permite usar o valor atualizado dos investimentos, o Dashboard mantém o saldo registrado na conta e explica o motivo. A posição individual e a distribuição por tipo continuam visíveis, sem somar as duas bases.
+- **Avaliação na conta:** a seção “Avaliação da conta” em Configurações → Contas e a central “Revisar contas de investimento” compartilham a mesma configuração, mostram preferência, fonte efetiva, patrimônio, conferência e pendências.
+- **Aviso acionável:** contas com aplicações e preferência pelo valor atualizado que ainda usam saldo registrado na conta aparecem em um aviso discreto com “Revisar contas”; escolhas explícitas por saldo registrado na conta são respeitadas.
+- **Indicadores reorganizados:** Patrimônio investido, Valorização, Valor no Dashboard e Capital aplicado, nesta ordem.
+- **Carteira consolidada:** capital aplicado, valorização nominal e percentual quando comparáveis, distribuição por conta e tipo, busca sem acentos, filtros por conta, tipo e status, agrupamentos, ordenação e ações rápidas.
+- **Dashboard sem limitador:** a lista de contas elegíveis deixa de ser truncada; não há “Ver todas”, paginação ou expansão nessa lista.
+- **Tipos preservados:** tipos predefinidos, personalizados e legados mantêm o texto original na migration e no seletor do formulário de edição. A reclassificação manual é permitida e não altera saldos, aportes, resgates ou posições.
+- **Confirmação apenas quando ambígua:** o formulário de posição só pergunta “O valor informado já inclui este aporte?” para operações na mesma data ou registradas retroativamente. Aplicação inicial e aportes anteriores já registrados são automáticos; nenhuma opção é pré-selecionada.
+
+**Alterações de interface**
+
+- **Configurações de Contas compactas:** a listagem usa linhas com indicador patrimonial discreto, criação e edição em drawer lateral, ações secundárias em menu contextual e arquivadas recolhíveis. A configuração avançada permanece na edição da conta.
+- **Revisão de contas progressiva:** contas regularizadas mostram apenas o valor utilizado no Dashboard, o estado patrimonial e Configurar; contas em revisão mostram a pendência e um caminho direto para o registro responsável. Conferência e desfazer conferência aparecem somente quando aplicáveis.
+- **Resumo sem indicador redundante:** quando o patrimônio investido e o valor no Dashboard coincidem e as contas estão regularizadas, o resumo exibe “Valor atualizado no Dashboard” junto ao patrimônio e oculta o indicador duplicado. A distribuição identifica a base de cada visão.
+
+- **Linguagem de investimentos padronizada:** a interface passa a usar Atualizar valor, Data de referência, Valor atual, Valor do investimento, Tipo de resgate, Data do resgate, Aplicações que serão resgatadas, Capital resgatado, Tributação, Nota de negociação, Detalhes deste aporte e Saldo a conferir.
+- **Resgate simplificado:** o formulário separa tipo, data, valor recebido, aplicações, capital resgatado opcional e observações. Com uma única aplicação selecionada, o valor recebido total é usado automaticamente; com várias, a distribuição é explícita e validada. Resgate total encerra apenas as aplicações selecionadas.
+- **Listagem por grupos:** cada tipo ou conta forma um bloco recolhível com quantidade, patrimônio, valorização monetária e percentual e participação na carteira. Os subtotais indicam se representam a carteira inteira ou apenas o que está exibido.
+- **Composição do patrimônio:** as duas barras independentes foram substituídas por uma composição única de capital aplicado e valorização, com tratamento próprio para perdas e indisponibilidade. A participação da valorização no patrimônio é distinta da valorização percentual sobre o capital.
+- **Valorização por tipo:** gráfico compacto de barras horizontais com referência zero, escala comum e percentual agregado sobre o capital comparável, sem média simples.
+- **Resumo com datas de referência:** o resumo mostra a data ou o intervalo das posições, redistribui as larguras quando há três indicadores e não sugere atualização em tempo real.
+- **Revisão de contas refinada:** contas conferidas mostram um único valor e o estado Investimentos conferidos; quando nenhuma precisa de revisão, a mensagem é “Todas as contas de investimento estão conferidas.” A configuração avançada permanece recolhida.
+- **Dashboard com comunicação mais precisa:** percentuais da composição usam a mesma precisão, as linhas de investimento usam identificação compacta da fonte e o texto esclarece que o Saldo total inclui contas e investimentos, não apenas dinheiro disponível.
+- **Metas modernizadas:** o resumo apresenta “Gastos nas metas”, “Disponível nas metas” e “Limite total” quando as coberturas não se sobrepõem, com decaimento automático para o resumo simples na sobreposição; os cartões trazem “Disponível neste mês”, barra de “Limite utilizado” com percentual à direita e rodapé Utilizado/Limite mensal.
+- **Percentual único entre Metas e Dashboard:** o percentual exibido é arredondado por um helper compartilhado (R$ 462,50 de R$ 1.800,00 mostra 26% nas duas telas), com os critérios de cor e seus limiares preservados sobre o valor exato.
+- **Investimentos responsivos no mobile:** patrimônio em largura integral, valorização e capital aplicado lado a lado quando há espaço, “Valor no Dashboard” em linha própria, gráfico centralizado e legenda em lista, com filtros, grupos e registros adaptados ao toque.
+- **Detalhe do investimento:** nome em destaque, valor atual como indicador principal, valorização subordinada, capital aplicado e rodapé com data de referência e composição; evolução, aportes e resgates em blocos expansíveis com todos os metadados; menu contextual com ações administrativas e justificativas acessíveis por teclado e toque; fechamento do menu e retorno de foco ao abrir formulários.
+- **Privacidade no detalhe:** o modo global também mascara os valores do resumo, histórico, aportes, resgates e blocos expansíveis.
+
+**Correções**
+
+- **Renderização do detalhe de Investimentos:** corrigida a interrupção da página causada pelo uso da função `index` do template sobre a lista de posições; os estados de zero, uma e múltiplas posições voltam a renderizar.
+- **Aplicações encerradas na conferência:** aplicações legadas integralmente resgatadas ou arquivadas sem patrimônio remanescente deixam de bloquear a conferência das demais aplicações da conta. O reconhecimento exige lote `RESGATADA`, data de encerramento, última posição na data do encerramento e resgate com alocações que representam o valor recebido; igualdade isolada entre posição e resgate não é prova suficiente. Posição remanescente, compra posterior à última posição ou informação insuficiente continua exigindo regularização. Nenhum encerramento, settlement ou movimentação é fabricado.
+- Posições manuais da Beta 10 sem fechamento não ficam mais indiscriminadamente indisponíveis após a importação; a leitura reconhece a observação histórica, ajusta aportes posteriores e mantém resgates sem C2A indisponíveis.
+- Tipos legados e personalizados usam o seletor na edição, preservam o texto original e só mudam com reclassificação explícita.
+- Salvar “valor atualizado dos investimentos” não confirma conferência; o feedback explica quando o Dashboard continua no saldo registrado na conta e a central lista as pendências reais.
+- O formulário de novo aporte reutiliza o padrão visual do cadastro e mantém as condições específicas da compra.
+- Estorno de compra posterior à posição não reduz o patrimônio duas vezes.
+- Recibo de transferência C2A legítimo não invalida a conferência.
+- Settlement C2A parcial atualiza a evidência do fechamento sem alterar a posição selada.
+- Aplicações canceladas não compõem patrimônio ativo, capital ativo ou contadores.
+- Estornos e cancelamentos históricos não bloqueiam permanentemente nova confirmação dos investimentos.
+- Arredondamento de percentual negativo é simétrico (`-8,00%`, não `-7,99%`).
+- Resgate rejeita data anterior a posição válida passada, ignorando posição futura legada.
+- Formulário de posição exige decisão explícita para operações ambíguas e rejeita token de operações concorrente.
+- Importação de backups antigos em conexões lentas: a rota administrativa estende leitura e resposta para 15 minutos, acima dos timeouts globais de 60 s e 120 s. Backups de schema 83 (Beta 10/9/8) e 84 são aceitos; versões futuras, arquivos corrompidos e uploads interrompidos são rejeitados sem alterar o banco. O limite de 50 MiB e o modo legado explícito permanecem.
+- Metas com metas simultâneas em categoria pai e filha não somam mais o lançamento da interseção duas vezes no resumo consolidado: cada lançamento elegível entra uma única vez, e cada cartão preserva o consumo próprio.
+- Pagamentos e estornos de pagamento de fatura não entram na apuração de limites em Metas, seguindo a mesma regra de competência do Dashboard.
+- A confirmação de pagamento na edição de lançamentos passou a usar um único campo de data com rótulo dinâmico: o lançamento pendente mostra a data de vencimento e, ao marcar como pago, o mesmo campo vira "Data de pagamento", preenchido automaticamente com a data civil atual e editável. Pagamento imediato, retroativo ou agendamento futuro preservam a competência e o vencimento, movimentam o saldo uma única vez na data escolhida e, em séries e parcelamentos, aplicam-se apenas à ocorrência escolhida. A confirmação rápida pela listagem permanece inalterada.
+
+**Instalação**
+
+- Confirme a disponibilidade da tag `v1.0.0-beta.11`, da GitHub Release e dos artefatos do método escolhido antes de instalar.
+- Release binário em LXC/VPS com systemd: helper da tag a partir de um checkout completo, com artifacts `amd64`/`arm64` e verificação de `checksums.txt`.
+- Docker: imagem `ghcr.io/contabase-app/contabase:v1.0.0-beta.11` por tag.
+- Source: build local com Go/Node.
+- Use uma versão fixa; não use `main`, `beta`, `dev`, `stable` ou `latest` como versão de instalação.
+
+**Atualização**
+
+- `v1.0.0-beta.10`, `v1.0.0-beta.9` ou `v1.0.0-beta.8` (schema 83) → `v1.0.0-beta.11`: a migration 84 é aplicada uma vez na inicialização, com backup pré-migration verificável.
+- `v1.0.0-beta.7` (schema 82) → `v1.0.0-beta.11`: as migrations 83 e 84 são aplicadas uma vez.
+- Docker por tag, updater Release autenticado e update Source por tag continuam suportados; `flock` é obrigatório nos caminhos que o exigem.
+- Faça backup antes de atualizar e teste o restore. Não há downgrade automático após o schema 84.
+
+**Compatibilidade e banco**
+
+- Schema 84, com migration 84 aplicada uma única vez a partir do schema 83.
+- A migration não reescreve tipos, saldos, aportes, resgates, posições ou lançamentos existentes.
+- Nenhuma alteração em faturas, pagamentos, recorrências, transferências, autenticação, RBAC ou isolamento por `workspace_id`.
+- Instalações novas continuam com `CONTABASE_FEATURE_INVESTMENTS=false`; atualizações preservam a configuração existente.
+
+**Limitações**
+
+- A migration 84 é irreversível por down migration; o rollback exige restore explícito do snapshot pré-migration e descarta gravações posteriores.
+- A evolução patrimonial de 30 dias permanece indisponível quando a fonte histórica não é comprovável.
+- Resgates sem C2A aplicado permanecem em fallback `FINANCIAL` identificado.
+- O fluxo C2A completo é coberto por testes automatizados; não há cenário C2A interativo incluído nesta versão.
+- Testes manuais com leitor de tela, Safari/WebKit e HTMX interativo permanecem pendentes.
+- A pendência herdada da Beta 7 sobre recorrências legadas permanece aberta.
+
+Consulte as [notas da versão](docs/releases/v1.0.0-beta.11.md) e o [Guia Completo de Instalação](https://contabase.pages.dev/setup/).
+
 ## ContaBase v1.0.0-beta.10
 
 A Beta 10 corrige a falha de permissões da distribuição binária que afetava a atualização sob umask restritivo. O instalador e o updater Release passam a normalizar a árvore do bundle em staging e a comprovar o acesso do usuário systemd não-root antes de parar o serviço ou substituir o runtime. Não há alteração de regra financeira, schema, autenticação da aplicação, RBAC, workspace ou interface.
 
-**Candidata em preparação**
+**Publicada**
 
-Esta versão ainda não foi publicada nem homologada. A tag, a GitHub Release, os artifacts, a imagem GHCR e o canal só podem avançar após os gates e autorizações próprios.
+A Beta 10 foi publicada como prerelease. Consulte a [nota da versão](docs/releases/v1.0.0-beta.10.md) para o contrato completo.
 
 **Correções**
 

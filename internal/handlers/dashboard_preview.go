@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/contabase-app/contabase/internal/features"
 	"github.com/contabase-app/contabase/internal/models"
+	"github.com/contabase-app/contabase/internal/services"
 )
 
 // DashboardV2Handler renders the canonical dashboard at /.
@@ -281,6 +284,7 @@ func buildDashboardV2DataFromSnapshot(ctx context.Context, tx *sql.Tx, userID, w
 		base.Limits = queryDashboardLimits(db, workspaceID, selectedMonth)
 	}
 
+	applyInvestmentDisplayPositions(ctx, tx, workspaceID, userID, appTime(now), &base)
 	data := DashboardPreviewData{
 		DashboardData:      base,
 		SelectedMonth:      selectedMonth.Format("2006-01"),
@@ -342,6 +346,60 @@ func (h *DashboardV2Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.Templates.ExecuteTemplate(w, "dashboard-preview-page", data); err != nil {
 		log.Printf("dashboard template error: %v", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
+}
+
+// applyInvestmentDisplayPositions replaces the financial value of each account
+// with the single effective evaluation used by the whole Dashboard. Health,
+// obligations, payments and every operational flow keep reading F1 unchanged.
+func applyInvestmentDisplayPositions(ctx context.Context, tx *sql.Tx, workspaceID, userID string, now time.Time, data *DashboardData) {
+	if data == nil || tx == nil || !features.FromEnv().Investments {
+		return
+	}
+	var role string
+	if err := tx.QueryRowContext(ctx, `SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?`, workspaceID, userID).Scan(&role); err != nil {
+		return
+	}
+	member := models.WorkspaceMember{Role: role}
+	if !models.HasPermission(&member, models.PermissionInvestmentsRead) {
+		return
+	}
+	evaluation, err := services.ResolveWorkspaceDisplayPositionsTx(ctx, tx, workspaceID, now)
+	if err != nil || !evaluation.Available || len(evaluation.Accounts) == 0 {
+		return
+	}
+	index := make(map[string]services.AccountValuation, len(evaluation.Accounts))
+	for _, account := range evaluation.Accounts {
+		index[account.AccountID] = account
+	}
+	for i := range data.Accounts {
+		valuation, ok := index[data.Accounts[i].ID]
+		if !ok {
+			continue
+		}
+		data.Accounts[i].Money = MoneyMinor(valuation.ValueCents)
+		if data.Accounts[i].AccountType != models.AccountTypeInvestment {
+			continue
+		}
+		data.Accounts[i].ValuationSource = valuation.EffectiveSource
+		data.Accounts[i].ValuationSourceLabel = valuation.SourceLabel
+		data.Accounts[i].ValuationReason = valuation.FallbackReason
+		data.Accounts[i].ValuationCoverage = valuation.Coverage
+		if valuation.EffectiveSource == services.InvestmentValuationSourcePatrimony {
+			// A patrimonial account has no comparable financial history in
+			// Beta 11; the value is current-state only. Traditional accounts
+			// keep their financial evolution.
+			data.Accounts[i].TrendPercent = "Indisponível"
+			data.Accounts[i].TrendDirection = "flat"
+		}
+	}
+	if len(index) > 0 {
+		data.Balance.Money = MoneyMinor(evaluation.TotalCents)
+		data.Balance.IsNegative = evaluation.TotalCents < 0
+		if evaluation.HasPatrimony {
+			data.Balance.TrendPercent = "Indisponível"
+			data.Balance.TrendDirection = "flat"
+		}
 	}
 }
 
@@ -426,8 +484,8 @@ func buildPreviewBalanceComposition(base DashboardData) PreviewBalanceCompositio
 		otherBarPercent = 0
 	}
 
-	investedLabel := percentLabel(invested, total)
-	otherLabel := percentLabel(other, total)
+	investedLabel := previewCompositionPercentLabel(invested, total)
+	otherLabel := previewCompositionPercentLabel(other, total)
 	return PreviewBalanceComposition{
 		Available:            true,
 		Total:                MoneyMinor(total),
@@ -1042,6 +1100,20 @@ func previewCategoryColorClass(tone int) string {
 	default:
 		return "cbp-chart-other"
 	}
+}
+
+func previewCompositionPercentLabel(amount, total int64) string {
+	if total <= 0 || amount <= 0 {
+		return "0,00%"
+	}
+	basisPoints := new(big.Int).Mul(big.NewInt(amount), big.NewInt(10000))
+	basisPoints.Add(basisPoints, big.NewInt(total/2))
+	basisPoints.Div(basisPoints, big.NewInt(total))
+	if basisPoints.Sign() == 0 {
+		return "<0,01%"
+	}
+	bp := basisPoints.Int64()
+	return fmt.Sprintf("%d,%02d%%", bp/100, bp%100)
 }
 
 func previewRatioPercent(numerator, denominator int64) int {

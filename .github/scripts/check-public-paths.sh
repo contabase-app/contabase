@@ -27,6 +27,7 @@ fi
 
 forbidden_paths=(
   .docs
+  .gitea
   AGENTS.md
   AGENTS.private.md
 )

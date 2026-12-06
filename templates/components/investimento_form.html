@@ -2,8 +2,8 @@
     <fieldset class="investment-fieldset" data-investment-funding>
         <legend>Origem do dinheiro</legend>
         <div class="investment-funding-options">
-            <label class="investment-confirm-field" for="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-transfer"><input id="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-transfer" type="radio" name="funding_mode" value="transfer" data-investment-funding-mode {{if ne .FundingMode "record"}}checked{{end}}> <span>Transferir agora <span class="investment-funding-choice-help">Debita a conta de origem e credita a conta de investimento. Use quando o dinheiro ainda não foi transferido.</span></span></label>
-            <label class="investment-confirm-field" for="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-record"><input id="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-record" type="radio" name="funding_mode" value="record" data-investment-funding-mode {{if eq .FundingMode "record"}}checked{{end}}> <span>Dinheiro já está na conta de investimento <span class="investment-funding-choice-help">Sem transferência automática: nenhum saldo é movimentado.</span></span></label>
+            <label class="investment-confirm-field" for="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-transfer"><input id="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-transfer" type="radio" name="funding_mode" value="transfer" data-investment-funding-mode {{if ne .FundingMode "record"}}checked{{end}}> <span>Transferir e aplicar <span class="investment-funding-choice-help">Debita a conta de origem e credita a conta de investimento.</span></span></label>
+            <label class="investment-confirm-field" for="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-record"><input id="{{if .MinimumDate}}purchase{{else}}investment{{end}}-funding-record" type="radio" name="funding_mode" value="record" data-investment-funding-mode {{if eq .FundingMode "record"}}checked{{end}}> <span>Registrar aplicação sem nova transferência <span class="investment-funding-choice-help">Use para dinheiro que já está na conta de investimento.</span></span></label>
         </div>
         <div data-investment-funding-source {{if eq .FundingMode "record"}}hidden{{end}}>
             <label class="ui-label" for="{{if .MinimumDate}}purchase{{else}}investment{{end}}-source">Conta de origem</label>
@@ -11,15 +11,38 @@
                 <option value="">Selecione a conta que será debitada</option>
                 {{range .SourceAccounts}}<option value="{{.ID}}" {{if eq $.SourceAccountID .ID}}selected{{end}}>{{.Name}}</option>{{end}}
             </select>
-            <p id="{{if .MinimumDate}}purchase{{else}}investment{{end}}-source-help" class="investment-help">A aplicação cria uma transferência para a conta de investimento. Use para dinheiro que ainda não foi transferido.</p>
+            <p id="{{if .MinimumDate}}purchase{{else}}investment{{end}}-source-help" class="investment-help">Escolha a conta que enviará os recursos.</p>
             {{if not .SourceAccounts}}<p class="investment-help">Cadastre uma conta corrente, poupança ou carteira em Configurações → Contas.</p>{{end}}
         </div>
-        <p class="investment-help" data-investment-funding-note {{if ne .FundingMode "record"}}hidden{{end}}>Sem transferência automática: a origem é a própria conta de investimento e nenhum saldo é movimentado. Este registro não exige nem cria transferência vinculada.</p>
+        <p class="investment-help" data-investment-funding-note {{if ne .FundingMode "record"}}hidden{{end}}>Sem transferência automática. Nenhum saldo será movimentado.</p>
     </fieldset>
 {{end}}
 
+{{define "investment-type-field"}}
+<div data-investment-type>
+    <label class="ui-label" for="{{.TypeFieldID}}-choice">Tipo de investimento</label>
+    <select id="{{.TypeFieldID}}-choice" name="kind_choice" class="ui-select" required data-investment-kind-choice>
+        <option value="">Selecione o tipo</option>
+        {{$choice := .TypeChoice}}{{range .TypeChoices}}{{if ne . "Outros"}}<option value="{{.}}" {{if eq $choice .}}selected{{end}}>{{.}}</option>{{end}}{{end}}
+        <option value="custom" {{if or (eq .TypeChoice "custom") (eq .TypeChoice "Outros")}}selected{{end}}>Outro tipo (personalizado)</option>
+    </select>
+    <div class="investment-custom-kind">
+        <label class="ui-label" for="{{.TypeFieldID}}">Nome do tipo personalizado</label>
+        <input id="{{.TypeFieldID}}" name="kind" value="{{if .Investment.Kind}}{{.Investment.Kind}}{{else}}Outros{{end}}" class="ui-input" maxlength="40" data-investment-kind-custom>
+    </div>
+</div>
+{{end}}
+
+{{define "investment-tax-field"}}
+            <div><label class="ui-label" for="investment-tax">Tributação</label><select id="investment-tax" name="tax_regime" class="ui-select" required>
+                <option value="IR_REGRESSIVO" {{if eq .Investment.TaxRegime "IR_REGRESSIVO"}}selected{{end}}>IR regressivo</option>
+                <option value="ISENTO_PF" {{if eq .Investment.TaxRegime "ISENTO_PF"}}selected{{end}}>Isento para pessoa física</option>
+                <option value="MANUAL" {{if eq .Investment.TaxRegime "MANUAL"}}selected{{end}}>Manual</option>
+            </select></div>
+{{end}}
+
 {{define "investimento-form"}}
-<form method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-swap="none" hx-indicator="#htmx-indicator" data-investment-operation hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" {{if not .IsEdit}}data-investment-create{{end}} class="space-y-4">
+<form method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-swap="none" hx-indicator="#htmx-indicator" data-investment-operation hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" {{if not .IsEdit}}data-investment-create{{end}} class="{{if .IsEdit}}space-y-4{{else}}investment-create-form{{end}}">
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
     {{if not .IsEdit}}
     <input type="hidden" name="request_id" value="{{.RequestID}}">
@@ -37,68 +60,77 @@
     {{end}}
     <fieldset class="investment-fieldset">
         <legend>Identificação</legend>
+        {{if not .IsEdit}}{{template "investment-type-field" .}}{{end}}
         <div class="investment-field-grid">
             <div><label class="ui-label" for="investment-name">Nome</label><input id="investment-name" name="name" value="{{.Investment.Name}}" class="ui-input" maxlength="120" required></div>
-            <div><label class="ui-label" for="investment-institution">Instituição</label><input id="investment-institution" name="institution" value="{{.Investment.Institution}}" class="ui-input"><p class="investment-help">Onde a aplicação foi feita. Opcional.</p></div>
-            <div><label class="ui-label" for="investment-kind">Tipo</label><input id="investment-kind" name="kind" value="{{.Investment.Kind}}" class="ui-input" maxlength="40" placeholder="Ex.: CDB, LCI, Tesouro" required></div>
-            <div><label class="ui-label" for="investment-tax">Regime de tributação</label><select id="investment-tax" name="tax_regime" class="ui-select" required>
-                <option value="IR_REGRESSIVO" {{if eq .Investment.TaxRegime "IR_REGRESSIVO"}}selected{{end}}>IR regressivo</option>
-                <option value="ISENTO_PF" {{if eq .Investment.TaxRegime "ISENTO_PF"}}selected{{end}}>Isento para pessoa física</option>
-                <option value="MANUAL" {{if eq .Investment.TaxRegime "MANUAL"}}selected{{end}}>Manual</option>
-            </select></div>
+            {{if .IsEdit}}<div><label class="ui-label" for="investment-institution">Instituição</label><input id="investment-institution" name="institution" value="{{.Investment.Institution}}" class="ui-input"><p class="investment-help">Onde a aplicação foi feita. Opcional.</p></div>
+            {{template "investment-type-field" .}}{{template "investment-tax-field" .}}{{end}}
         </div>
     </fieldset>
     {{if not .IsEdit}}
-    {{template "investimento-funding-chooser" .}}
     <fieldset class="investment-fieldset">
         <legend>Aplicação</legend>
         <div class="investment-field-grid">
-            <div><label class="ui-label" for="investment-principal">Valor aplicado (R$)</label><input id="investment-principal" type="text" inputmode="decimal" name="principal_amount" value="{{.PrincipalInput}}" data-investment-money="positive" data-investment-money-dial placeholder="R$ 1.234,56" class="ui-input" aria-describedby="investment-principal-help" required><p id="investment-principal-help" data-investment-dial-help="positive" class="investment-help">Digite em reais, com até duas casas decimais.</p></div>
+            <div><label class="ui-label" for="investment-principal">Valor aplicado (R$)</label><input id="investment-principal" type="text" inputmode="decimal" name="principal_amount" value="{{.PrincipalInput}}" data-investment-money="positive" data-investment-money-dial placeholder="R$ 1.234,56" class="ui-input" aria-describedby="investment-principal-help" required><p id="investment-principal-help" class="investment-help">Os dois últimos dígitos são centavos. Para colar em reais, use 1.234,56.</p></div>
             <div><label class="ui-label" for="investment-applied">Data da aplicação</label><input id="investment-applied" type="date" name="applied_date" value="{{.Investment.AppliedDate}}" class="ui-input" required></div>
         </div>
     </fieldset>
+    {{template "investimento-funding-chooser" .}}
+    <details class="investment-form-complement" data-investment-complement {{if .Error}}open{{end}}>
+        <summary>
+            <i data-lucide="chevron-down" aria-hidden="true"></i>
+            <span>Detalhes complementares<small>Instituição, tributação, vencimento e observações.</small></span>
+        </summary>
+        <div class="investment-field-grid">
+            <div><label class="ui-label" for="investment-institution">Instituição</label><input id="investment-institution" name="institution" value="{{.Investment.Institution}}" class="ui-input"></div>
+            {{template "investment-tax-field" .}}
+        </div>
     {{end}}
     <fieldset class="investment-fieldset">
-        <legend>Datas e observações</legend>
+        {{if .IsEdit}}<legend>Datas e observações</legend>{{end}}
         <div class="investment-field-grid">
             <div><label class="ui-label" for="investment-maturity">Vencimento (opcional)</label><input id="investment-maturity" type="date" name="maturity_date" value="{{with .Investment.MaturityDate}}{{.}}{{end}}" class="ui-input"></div>
         </div>
-        <div class="investment-field-wide"><label class="ui-label" for="investment-yield">Observações de rentabilidade (opcional)</label><textarea id="investment-yield" name="yield_note" rows="3" class="ui-textarea">{{.Investment.YieldNote}}</textarea></div>
+        <div class="investment-field-wide"><label class="ui-label" for="investment-yield">Observações (opcional)</label><textarea id="investment-yield" name="yield_note" rows="3" class="ui-textarea">{{.Investment.YieldNote}}</textarea></div>
     </fieldset>
+    {{if not .IsEdit}}</details>{{end}}
     <button type="submit" class="ui-btn ui-btn--primary" {{if and (not .IsEdit) (not .Accounts)}}disabled{{end}}>{{if .IsEdit}}Salvar alterações{{else}}Criar investimento{{end}}</button>
 </form>
 {{end}}
 
 {{define "investimento-compra-form"}}
-<form method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-swap="none" hx-indicator="#htmx-indicator" data-investment-operation data-investment-create hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="space-y-4">
+<form method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-swap="none" hx-indicator="#htmx-indicator" data-investment-operation data-investment-create hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="investment-create-form">
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
     <input type="hidden" name="request_id" value="{{.RequestID}}">
     <p data-investment-feedback role="alert" tabindex="-1" class="investment-feedback" {{if not .Error}}hidden{{end}}>{{.Error}}</p>
 
     {{template "investimento-funding-chooser" .}}
     <fieldset class="investment-fieldset">
-        <legend>Nova compra</legend>
+        <legend>Novo aporte</legend>
         <div class="investment-field-grid">
-            <div><label class="ui-label" for="purchase-date">Data da nova compra</label><input id="purchase-date" type="date" name="purchase_date" min="{{.MinimumDate}}" value="{{.Investment.AppliedDate}}" class="ui-input" required></div>
-            <div><label class="ui-label" for="purchase-principal">Valor aplicado (R$)</label><input id="purchase-principal" type="text" inputmode="decimal" name="principal_amount" value="{{.PrincipalInput}}" data-investment-money="positive" data-investment-money-dial class="ui-input" placeholder="R$ 2.000,00" aria-describedby="purchase-money-help" required><p id="purchase-money-help" data-investment-dial-help="positive" class="investment-help">Digite em reais, com até duas casas decimais.</p></div>
+            <div><label class="ui-label" for="purchase-date">Data do aporte</label><input id="purchase-date" type="date" name="purchase_date" min="{{.MinimumDate}}" value="{{.Investment.AppliedDate}}" class="ui-input" required></div>
+            <div><label class="ui-label" for="purchase-principal">Valor aplicado (R$)</label><input id="purchase-principal" type="text" inputmode="decimal" name="principal_amount" value="{{.PrincipalInput}}" data-investment-money="positive" data-investment-money-dial class="ui-input" placeholder="R$ 2.000,00" aria-describedby="purchase-money-help" required><p id="purchase-money-help" class="investment-help">Os dois últimos dígitos são centavos. Para colar em reais, use 1.234,56.</p></div>
         </div>
-        <div class="investment-field-wide"><label class="ui-label" for="purchase-reference">Identificação da nota (opcional)</label><input id="purchase-reference" name="note_reference" maxlength="120" value="{{.NoteReference}}" class="ui-input"><p class="investment-help">Número ou identificação textual da nota de negociação.</p></div>
+        <div class="investment-field-wide"><label class="ui-label" for="purchase-reference">Nota de negociação (opcional)</label><input id="purchase-reference" name="note_reference" maxlength="120" value="{{.NoteReference}}" class="ui-input"><p class="investment-help">Número ou identificação textual da nota de negociação.</p></div>
     </fieldset>
-    <fieldset class="investment-fieldset">
-        <legend>Condições desta compra</legend>
-        <p class="investment-help">Confira os dados preenchidos a partir do investimento. As alterações valem somente para esta compra.</p>
+    <details class="investment-form-complement" data-investment-complement {{if .Error}}open{{end}}>
+        <summary>
+            <i data-lucide="chevron-down" aria-hidden="true"></i>
+            <span>Detalhes deste aporte<small>Tipo, instituição, tributação, vencimento e observações específicas.</small></span>
+        </summary>
+        <p class="investment-help">Os valores abaixo valem somente para esta compra e não alteram as demais condições do investimento.</p>
         <div class="investment-field-grid">
-            <div><label class="ui-label" for="purchase-kind">Produto/tipo</label><input id="purchase-kind" name="kind" value="{{.Investment.Kind}}" maxlength="40" class="ui-input" required></div>
+            {{template "investment-type-field" .}}
             <div><label class="ui-label" for="purchase-institution">Instituição</label><input id="purchase-institution" name="institution" value="{{.Investment.Institution}}" class="ui-input"></div>
             <div><label class="ui-label" for="purchase-maturity">Vencimento (opcional)</label><input id="purchase-maturity" type="date" name="maturity_date" value="{{with .Investment.MaturityDate}}{{.}}{{end}}" class="ui-input"></div>
-            <div><label class="ui-label" for="purchase-tax">Regime de tributação</label><select id="purchase-tax" name="tax_regime" class="ui-select" required>
+            <div><label class="ui-label" for="purchase-tax">Tributação</label><select id="purchase-tax" name="tax_regime" class="ui-select" required>
                 <option value="IR_REGRESSIVO" {{if eq .Investment.TaxRegime "IR_REGRESSIVO"}}selected{{end}}>IR regressivo</option>
                 <option value="ISENTO_PF" {{if eq .Investment.TaxRegime "ISENTO_PF"}}selected{{end}}>Isento para pessoa física</option>
                 <option value="MANUAL" {{if eq .Investment.TaxRegime "MANUAL"}}selected{{end}}>Manual</option>
             </select></div>
         </div>
         <div class="investment-field-wide"><label class="ui-label" for="purchase-conditions">Observações sobre condições específicas (opcional)</label><textarea id="purchase-conditions" name="conditions_note" rows="3" class="ui-textarea">{{.Investment.YieldNote}}</textarea></div>
-    </fieldset>
-    <button type="submit" class="ui-btn ui-btn--primary">Registrar reaplicação</button>
+    </details>
+    <button type="submit" class="ui-btn ui-btn--primary">Registrar aporte</button>
 </form>
 {{end}}

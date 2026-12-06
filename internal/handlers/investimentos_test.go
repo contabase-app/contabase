@@ -40,6 +40,8 @@ func TestInvestimentosI1ConsolidationHistoryAndReadOnly(t *testing.T) {
 		resolveTemplatePath(t, "templates/components/investimento_retirada_form.html"),
 		resolveTemplatePath(t, "templates/components/investimento_cancelamento.html"),
 		resolveTemplatePath(t, "templates/components/investimento_estorno.html"),
+		resolveTemplatePath(t, "templates/components/investment_b11_patrimony.html"),
+		resolveTemplatePath(t, "templates/components/investment_account_evaluation.html"),
 		resolveTemplatePath(t, "templates/components/app_shell.html"),
 	))
 	other.Templates = h.Templates
@@ -100,26 +102,18 @@ func TestInvestimentosI1ConsolidationHistoryAndReadOnly(t *testing.T) {
 	// Every GET below must also succeed when SQLite rejects all writes.
 	h.DB.SetMaxOpenConns(1)
 	execTestSQL(t, h.DB, `PRAGMA query_only=ON`)
-	positions, err := h.latestInvestmentPositions(ctx)
+	positions, err := h.latestInvestmentPositions(ctx, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, leaked := positions[foreign.ID]; leaked {
 		t.Fatal("foreign workspace position leaked")
 	}
-	all, err := h.listInvestments(ctx, services.InvestmentListAll)
-	if err != nil {
-		t.Fatal(err)
-	}
-	summary, err := summarizeInvestmentPositions(all, positions)
-	if err != nil || summary.ActiveCount != 4 || summary.WithoutPosition != 1 || summary.KnownTotal != "R$ 1.600,00" || summary.LatestDate != "01/05/2026" {
-		t.Fatalf("consolidation: %+v, %v", summary, err)
-	}
 	for _, filter := range []string{"ATIVAS", "TODAS", "RESGATADAS", "ARQUIVADAS"} {
 		rr := httptest.NewRecorder()
 		h.HandleInvestimentos(rr, httptest.NewRequest("GET", "/investimentos?status="+filter, nil))
 		body := html.UnescapeString(rr.Body.String())
-		for _, want := range []string{"Resumo das aplicações ativas", "R$ 1.600,00", `datetime="2026-05-01">01/05/2026</time>`, "Total parcial"} {
+		for _, want := range []string{"Resumo da carteira", "R$ 1.600,00", "3 de 4 aplicações com posição apurada"} {
 			if rr.Code != 200 || !strings.Contains(body, want) {
 				t.Fatalf("filter %s missing %q: %d %s", filter, want, rr.Code, body)
 			}
@@ -127,7 +121,7 @@ func TestInvestimentosI1ConsolidationHistoryAndReadOnly(t *testing.T) {
 		if strings.Contains(body, foreign.Name) || strings.Contains(body, "R$ 9.900,00") {
 			t.Fatal("foreign data leaked in list")
 		}
-		if filter == "ATIVAS" && (!strings.Contains(body, `Em <time datetime="2026-03-01">01/03/2026</time>`) || !strings.Contains(body, "Sem posição registrada") || !strings.Contains(body, "R$ 0,00") || strings.Contains(body, closed.Name)) {
+		if filter == "ATIVAS" && (!strings.Contains(body, `<time datetime="2026-03-01">01/03/2026</time>`) || !strings.Contains(body, "Estimativa inicial pelo principal") || !strings.Contains(body, "R$ 0,00") || strings.Contains(body, closed.Name)) {
 			t.Fatal("active positions, dates or closed exclusion incorrect")
 		}
 		if filter == "RESGATADAS" && !strings.Contains(body, "Encerrada") {
@@ -137,10 +131,10 @@ func TestInvestimentosI1ConsolidationHistoryAndReadOnly(t *testing.T) {
 	rr := httptest.NewRecorder()
 	h.HandleDetalheInvestimento(rr, httptest.NewRequest("GET", "/investimentos/"+first.ID, nil), first.ID)
 	body := html.UnescapeString(rr.Body.String())
-	if rr.Code != 200 || !strings.Contains(body, first.Name) || !strings.Contains(body, `Posição em <time datetime="2026-03-01">01/03/2026</time>`) || !strings.Contains(body, "R$ 1.100,00") {
+	if rr.Code != 200 || !strings.Contains(body, first.Name) || !strings.Contains(body, `<time datetime="2026-03-01">01/03/2026</time>`) || !strings.Contains(body, "R$ 1.100,00") {
 		t.Fatalf("latest detail: %d %s", rr.Code, body)
 	}
-	historyHeading := regexp.MustCompile(`(?is)<h2\b[^>]*\sid\s*=\s*["']investment-history-title["'][^>]*>`).FindStringIndex(body)
+	historyHeading := regexp.MustCompile(`(?is)<h2\b[^>]*\sid\s*=\s*["']investment-evolution-title["'][^>]*>`).FindStringIndex(body)
 	if historyHeading == nil {
 		t.Fatal("investment history missing")
 	}
@@ -151,7 +145,7 @@ func TestInvestimentosI1ConsolidationHistoryAndReadOnly(t *testing.T) {
 	}
 	historyEnd := historyHeading[1] + historyCloseOffset + len("</section>")
 	history := body[historyStart:historyEnd]
-	if !strings.Contains(history, "Histórico e evolução das posições") {
+	if !strings.Contains(history, "Evolução do investimento") {
 		t.Fatal("investment history heading missing from its section")
 	}
 	olderPosition := `datetime="2026-02-01">01/02/2026</time>`
@@ -162,8 +156,14 @@ func TestInvestimentosI1ConsolidationHistoryAndReadOnly(t *testing.T) {
 	rr = httptest.NewRecorder()
 	h.HandleDetalheInvestimento(rr, httptest.NewRequest("GET", "/investimentos/"+missing.ID, nil), missing.ID)
 	body = html.UnescapeString(rr.Body.String())
-	if rr.Code != 200 || !strings.Contains(body, "Sem posição registrada") || !strings.Contains(body, "Indisponível") || strings.Contains(body, "0,00%") || strings.Contains(body, "R$ 0,00") {
+	if rr.Code != 200 || !strings.Contains(body, "Você ainda não informou o valor atual desta aplicação.") || !strings.Contains(body, "Indisponível") || !strings.Contains(body, "Estimativa inicial pelo principal") || strings.Contains(body, "Último valor informado: Sem valor registrado") {
 		t.Fatalf("missing position shown as known: %d %s", rr.Code, body)
+	}
+	rr = httptest.NewRecorder()
+	h.HandleDetalheInvestimento(rr, httptest.NewRequest("GET", "/investimentos/"+zero.ID, nil), zero.ID)
+	body = html.UnescapeString(rr.Body.String())
+	if rr.Code != 200 || !strings.Contains(body, "R$ 0,00") || strings.Contains(body, "Sem valor registrado") {
+		t.Fatalf("known zero position lost its distinction: %d %s", rr.Code, body)
 	}
 	rr = httptest.NewRecorder()
 	other.HandleDetalheInvestimento(rr, httptest.NewRequest("GET", "/investimentos/"+first.ID, nil), first.ID)
@@ -216,16 +216,17 @@ func TestInvestimentosI1MaturityCivilDates(t *testing.T) {
 }
 
 func TestInvestimentosI1UnknownTotalAndOverflow(t *testing.T) {
-	active := []models.Investment{{ID: "a", Status: "ATIVA"}, {ID: "b", Status: "ATIVA"}}
-	summary, err := summarizeInvestmentPositions(active, nil)
-	if err != nil || summary.WithoutPosition != 2 || summary.KnownTotal != "Sem posição registrada" || summary.LatestDate != "Indisponível" {
-		t.Fatalf("unknown positions: %+v %v", summary, err)
+	e := services.WorkspaceInvestmentEvaluations{Investments: map[string]services.InvestmentPositionEvaluation{
+		"a": {Available: true, UsesEstimate: true, ValueCents: 2000, PrincipalCents: 2000},
+		"b": {Available: false},
+	}}
+	view, err := portfolioView(e)
+	if err != nil || view.Patrimony != "Indisponível" || view.KnownValue != "" || view.Variation != "Indisponível" {
+		t.Fatalf("unknown positions: %+v %v", view, err)
 	}
-	_, err = summarizeInvestmentPositions(active, map[string]models.InvestmentValuation{
-		"a": {AmountCents: math.MaxInt64, ValuationDate: "2026-02-01"},
-		"b": {AmountCents: 1, ValuationDate: "2026-02-01"},
-	})
-	if err == nil {
+	e.Investments["a"] = services.InvestmentPositionEvaluation{Available: true, ValueCents: math.MaxInt64}
+	e.Investments["b"] = services.InvestmentPositionEvaluation{Available: true, ValueCents: 1}
+	if _, err := portfolioView(e); err == nil {
 		t.Fatal("position total overflow must not wrap into a false financial value")
 	}
 }
@@ -240,6 +241,7 @@ func seedInvestmentHandlerDB(t *testing.T) (*InvestimentosHandler, *Investimento
 	execTestSQL(t, db, `INSERT INTO users (id, name, email, password_hash) VALUES ('user-b', 'Owner B', 'b@example.test', 'hash')`)
 	execTestSQL(t, db, `INSERT INTO workspaces (id, name) VALUES ('ws-a', 'WS A')`)
 	execTestSQL(t, db, `INSERT INTO workspaces (id, name) VALUES ('ws-b', 'WS B')`)
+	execTestSQL(t, db, `INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ('ws-a','user-a','ADMIN'),('ws-b','user-b','ADMIN')`)
 	execTestSQL(t, db, `INSERT INTO accounts (id, workspace_id, name, type) VALUES ('acc-inv-a', 'ws-a', 'Corretora A', 'INVESTMENT')`)
 	execTestSQL(t, db, `INSERT INTO accounts (id, workspace_id, name, type) VALUES ('acc-checking-a', 'ws-a', 'Banco A', 'CHECKING')`)
 	execTestSQL(t, db, `INSERT INTO accounts (id, workspace_id, name, type) VALUES ('acc-inv-b', 'ws-b', 'Corretora B', 'INVESTMENT')`)
@@ -592,6 +594,7 @@ func TestInvestimentosHTTPImmediateAcrossDiskPools(t *testing.T) {
 	for _, query := range []string{
 		`INSERT INTO users (id,name,email,password_hash) VALUES ('user-a','A','a@example.test','hash')`,
 		`INSERT INTO workspaces (id,name) VALUES ('ws-a','A')`,
+		`INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ('ws-a','user-a','ADMIN')`,
 		`INSERT INTO accounts (id,workspace_id,name,type) VALUES ('acc-inv-a','ws-a','Investment','INVESTMENT')`,
 	} {
 		if _, err := pools.DB.Exec(query); err != nil {
@@ -731,6 +734,29 @@ func valuationFormValues() map[string][]string {
 	return map[string][]string{"valuation_date": {"2026-02-01"}, "amount_cents": {"110000"}}
 }
 
+func valuationFormForHandler(t *testing.T, h *InvestimentosHandler, investmentID string) map[string][]string {
+	t.Helper()
+	values := valuationFormValues()
+	if h == nil {
+		return values
+	}
+	db := h.WriterDB
+	if db == nil {
+		db = h.DB
+	}
+	if db == nil || h.WorkspaceID == "" {
+		return values
+	}
+	token, err := services.OperationsTokenForDecision(context.Background(), db, h.WorkspaceID, investmentID, time.Now())
+	if err != nil || token == "" {
+		// Missing/foreign ids and contention are rejected before the token is
+		// compared; a syntactically valid dummy keeps those paths deterministic.
+		token = strings.Repeat("0", 64)
+	}
+	values["prior_operations_token"] = []string{token}
+	return values
+}
+
 func TestInvestimentosValuationInputAndAuthority(t *testing.T) {
 	h, _ := seedInvestmentHandlerDB(t)
 	inv := mustHandlerCreate(t, h, investmentFormValues())
@@ -749,7 +775,7 @@ func TestInvestimentosValuationInputAndAuthority(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			values := valuationFormValues()
+			values := valuationFormForHandler(t, h, inv.ID)
 			values["amount_cents"] = []string{tc.amount}
 			values["valuation_date"] = []string{tc.date}
 			for _, key := range []string{"workspace_id", "investment_id", "created_by", "updated_by", "status", "archived_at", "redeemed_by"} {
@@ -803,7 +829,7 @@ func TestInvestimentosValuationWriterAndErrors(t *testing.T) {
 	// The read pool is deliberately absent: every valuation operation uses WriterDB.
 	h.DB = nil
 	rr = httptest.NewRecorder()
-	req := formRequest("/", valuationFormValues())
+	req := formRequest("/", valuationFormForHandler(t, h, inv.ID))
 	req.Header.Set("HX-Request", "true")
 	h.HandleValuation(rr, req, inv.ID)
 	if rr.Code != 200 || rr.Header().Get("HX-Refresh") != "true" {
@@ -816,7 +842,7 @@ func TestInvestimentosValuationWriterAndErrors(t *testing.T) {
 			ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 		}
 		rr = httptest.NewRecorder()
-		h.HandleValuation(rr, formRequest("/", valuationFormValues()).WithContext(ctx), inv.ID)
+		h.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, h, inv.ID)).WithContext(ctx), inv.ID)
 		cancel()
 		if rr.Code != 408 {
 			t.Fatalf("context status=%d body=%s", rr.Code, rr.Body.String())
@@ -827,14 +853,14 @@ func TestInvestimentosValuationWriterAndErrors(t *testing.T) {
 		id      string
 	}{{h, "missing"}, {foreign, inv.ID}} {
 		rr = httptest.NewRecorder()
-		tc.handler.HandleValuation(rr, formRequest("/", valuationFormValues()), tc.id)
+		tc.handler.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, tc.handler, tc.id)), tc.id)
 		if rr.Code != 404 {
 			t.Fatalf("isolation: %d %s", rr.Code, rr.Body.String())
 		}
 	}
 	execTestSQL(t, writer, `UPDATE investments SET status='RESGATADA', redeemed_date='2026-02-01', redeemed_by='user-a' WHERE id=?`, inv.ID)
 	rr = httptest.NewRecorder()
-	h.HandleValuation(rr, formRequest("/", valuationFormValues()), inv.ID)
+	h.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, h, inv.ID)), inv.ID)
 	if rr.Code != 409 {
 		t.Fatalf("status=%d", rr.Code)
 	}
@@ -844,7 +870,7 @@ func TestInvestimentosValuationUnexpectedTriggerRollback(t *testing.T) {
 	h, _ := seedInvestmentHandlerDB(t)
 	inv := mustHandlerCreate(t, h, investmentFormValues())
 	rr := httptest.NewRecorder()
-	h.HandleValuation(rr, formRequest("/", valuationFormValues()), inv.ID)
+	h.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, h, inv.ID)), inv.ID)
 	if rr.Code != 303 {
 		t.Fatal(rr.Body.String())
 	}
@@ -853,7 +879,7 @@ func TestInvestimentosValuationUnexpectedTriggerRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	execTestSQL(t, h.DB, `CREATE TRIGGER valuation_test_abort AFTER UPDATE ON investment_valuations BEGIN SELECT RAISE(ABORT, 'private SQL detail'); END`)
-	values := valuationFormValues()
+	values := valuationFormForHandler(t, h, inv.ID)
 	values["amount_cents"] = []string{"222"}
 	rr = httptest.NewRecorder()
 	h.HandleValuation(rr, formRequest("/", values), inv.ID)
@@ -876,6 +902,7 @@ func newValuationDiskHandler(t *testing.T) (*InvestimentosHandler, *database.Run
 	t.Cleanup(func() { pools.Close() })
 	execTestSQL(t, pools.DB, `INSERT INTO users (id,name,email,password_hash) VALUES ('user-a','A','a@example.test','hash')`)
 	execTestSQL(t, pools.DB, `INSERT INTO workspaces (id,name) VALUES ('ws-a','A')`)
+	execTestSQL(t, pools.DB, `INSERT INTO workspace_members(workspace_id,user_id,role) VALUES ('ws-a','user-a','ADMIN')`)
 	execTestSQL(t, pools.DB, `INSERT INTO accounts (id,workspace_id,name,type,current_balance) VALUES ('acc-inv-a','ws-a','Investment','INVESTMENT',725)`)
 	pools.Immediate.SetMaxOpenConns(1)
 	pools.Immediate.SetMaxIdleConns(1)
@@ -900,7 +927,7 @@ func TestInvestimentosValuationImmediateContention(t *testing.T) {
 	// Missing ID proves the writer reserves before the lookup (otherwise 404).
 	for _, id := range []string{inv.ID, "missing"} {
 		rr := httptest.NewRecorder()
-		h.HandleValuation(rr, formRequest("/", valuationFormValues()), id)
+		h.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, h, id)), id)
 		if rr.Code != 503 || rr.Header().Get("Retry-After") != "1" || strings.Contains(rr.Body.String(), "SQLITE") {
 			t.Fatalf("pre-commit contention: %d %v %s", rr.Code, rr.Header(), rr.Body.String())
 		}
@@ -920,7 +947,7 @@ func TestInvestimentosValuationImmediateContention(t *testing.T) {
 	}
 	h.DB = nil
 	rr := httptest.NewRecorder()
-	h.HandleValuation(rr, formRequest("/", valuationFormValues()), inv.ID)
+	h.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, h, inv.ID)), inv.ID)
 	if rr.Code != 303 {
 		t.Fatalf("independent writer: %d %s", rr.Code, rr.Body.String())
 	}
@@ -971,7 +998,7 @@ func TestInvestimentosValuationCommitBusyIsGeneric500(t *testing.T) {
 	h.DB = nil
 	h.WriterDB = writer
 	rr := httptest.NewRecorder()
-	h.HandleValuation(rr, formRequest("/", valuationFormValues()), inv.ID)
+	h.HandleValuation(rr, formRequest("/", valuationFormForHandler(t, h, inv.ID)), inv.ID)
 	if rr.Code != 500 || rr.Header().Get("Retry-After") != "" || rr.Body.String() != "erro interno ao processar investimento\n" {
 		t.Fatalf("commit failure: %d %v %q", rr.Code, rr.Header(), rr.Body.String())
 	}
@@ -1259,5 +1286,77 @@ func TestInvestimentosLifecycleCommitFailureIndeterminate(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestInvestimentosU1EmptyApplicationState(t *testing.T) {
+	h, other := seedInvestmentHandlerDB(t)
+	h.Templates = template.Must(template.New("investimentos-u1").Funcs(withAppShellTestFuncs(template.FuncMap{
+		"assetPath": func(path string) string { return path + "?v=test" },
+		"upper":     strings.ToUpper,
+	})).ParseFiles(
+		resolveTemplatePath(t, "templates/pages/investimentos.html"),
+		resolveTemplatePath(t, "templates/pages/investimento_detalhe.html"),
+		resolveTemplatePath(t, "templates/components/investimento_form.html"),
+		resolveTemplatePath(t, "templates/components/investimento_valuation_form.html"),
+		resolveTemplatePath(t, "templates/components/investimento_retirada_form.html"),
+		resolveTemplatePath(t, "templates/components/investimento_cancelamento.html"),
+		resolveTemplatePath(t, "templates/components/investimento_estorno.html"),
+		resolveTemplatePath(t, "templates/components/investment_b11_patrimony.html"),
+		resolveTemplatePath(t, "templates/components/investment_account_evaluation.html"),
+		resolveTemplatePath(t, "templates/components/app_shell.html"),
+	))
+	other.Templates = h.Templates
+	h.CSRFToken = "u1-csrf"
+
+	rr := httptest.NewRecorder()
+	h.HandleInvestimentos(rr, httptest.NewRequest("GET", "/investimentos", nil))
+	body := html.UnescapeString(rr.Body.String())
+	if rr.Code != 200 {
+		t.Fatalf("empty portfolio status=%d body=%s", rr.Code, body)
+	}
+	for _, want := range []string{
+		"Nenhuma aplicação encontrada",
+		"0 aplicações ativas",
+		"Sem aplicações ativas em contas ativas.",
+		"Sem aplicações ativas vinculadas a esta conta.",
+		"Indisponível",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("empty portfolio missing %q", want)
+		}
+	}
+	if strings.Contains(body, "R$ 1.600,00") || strings.Contains(body, "R$ 9.900,00") {
+		t.Fatal("empty portfolio fabricated a patrimony value")
+	}
+}
+
+func TestInvestimentosC1EvaluationPropagatesCancellation(t *testing.T) {
+	h, _ := seedInvestmentHandlerDB(t)
+	created := mustHandlerCreate(t, h, investmentFormValues())
+	before := queryScalarInvestments(t, h, `SELECT (SELECT COUNT(*) FROM investments) || ':' ||
+		(SELECT COUNT(*) FROM investment_valuations) || ':' ||
+		(SELECT SUM(current_balance) FROM accounts)`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	rr := httptest.NewRecorder()
+	h.HandleInvestimentos(rr, httptest.NewRequest("GET", "/investimentos", nil).WithContext(ctx))
+	if rr.Code != http.StatusRequestTimeout {
+		t.Fatalf("cancelled list status=%d body=%q", rr.Code, rr.Body.String())
+	}
+
+	rr = httptest.NewRecorder()
+	h.HandleDetalheInvestimento(rr, httptest.NewRequest("GET", "/investimentos/"+created.ID, nil).WithContext(ctx), created.ID)
+	if rr.Code != http.StatusRequestTimeout {
+		t.Fatalf("cancelled detail status=%d body=%q", rr.Code, rr.Body.String())
+	}
+
+	after := queryScalarInvestments(t, h, `SELECT (SELECT COUNT(*) FROM investments) || ':' ||
+		(SELECT COUNT(*) FROM investment_valuations) || ':' ||
+		(SELECT SUM(current_balance) FROM accounts)`)
+	if before != after {
+		t.Fatalf("cancelled evaluation changed state: before=%s after=%s", before, after)
 	}
 }

@@ -68,6 +68,7 @@ func seedInvestmentServiceFixtures(t *testing.T, db *sql.DB) {
 	exec(t, db, `INSERT INTO users (id, name, email, password_hash) VALUES ('user-b', 'Owner B', 'b@example.test', 'hash')`)
 	exec(t, db, `INSERT INTO workspaces (id, name) VALUES ('ws-a', 'WS A')`)
 	exec(t, db, `INSERT INTO workspaces (id, name) VALUES ('ws-b', 'WS B')`)
+	exec(t, db, `INSERT OR IGNORE INTO workspace_members(workspace_id,user_id,role) VALUES('ws-a','user-a','ADMIN'),('ws-a','user-b','ADMIN'),('ws-b','user-b','ADMIN')`)
 	exec(t, db, `INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance) VALUES ('acc-inv-a', 'ws-a', 'Corretora A', 'INVESTMENT', 0, 0)`)
 	exec(t, db, `INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance) VALUES ('acc-checking-a', 'ws-a', 'Banco A', 'CHECKING', 10000, 10000)`)
 	exec(t, db, `INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance, archived_at) VALUES ('acc-inv-archived', 'ws-a', 'Arquivada', 'INVESTMENT', 0, 0, ?)`, now)
@@ -565,6 +566,7 @@ func TestInvestmentValuationLifecycleAndLedgerInvariant(t *testing.T) {
 	db := openDB(t)
 	defer db.Close()
 	seedInvestmentServiceFixtures(t, db)
+	exec(t, db, `INSERT OR IGNORE INTO workspace_members(workspace_id,user_id,role) VALUES('ws-a','user-b','ADMIN')`)
 	inv := mustCreateInvestment(t, db, investmentCreateInput("ws-a", "acc-inv-a"))
 	exec(t, db, `UPDATE accounts SET current_balance=72345 WHERE id='acc-inv-a'`)
 	beforeTransactions := countRows(t, db, `SELECT COUNT(*) FROM transactions`)
@@ -613,8 +615,8 @@ func TestInvestmentValuationLifecycleAndLedgerInvariant(t *testing.T) {
 	if err != nil || len(history) != 1 || !reflect.DeepEqual(history[0], corrected) {
 		t.Fatalf("authoritative return: %+v %v", history, err)
 	}
-	// Future dates are valid by the frozen contract; zero is total loss.
-	input.ValuationDate, input.AmountCents = "9999-12-31", 0
+	// Zero is a legitimate total loss and a later civil date becomes current.
+	input.ValuationDate, input.AmountCents = "2026-03-01", 0
 	last, err := UpsertInvestmentValuation(context.Background(), db, input)
 	if err != nil || last.ID == first.ID || last.UpdatedBy != nil || last.UpdatedAt != nil {
 		t.Fatalf("new date: %+v %v", last, err)
@@ -1025,7 +1027,12 @@ func TestInvestmentLifecycleRedeemTemporalOrder(t *testing.T) {
 				if err != nil || len(positions) != tc.wantCount {
 					t.Fatalf("positions=%+v %v, want count %d", positions, err, tc.wantCount)
 				}
-				latest := positions[len(positions)-1]
+				var latest models.InvestmentValuation
+				for _, position := range positions {
+					if position.ValuationDate == tc.redeemedDate {
+						latest = position
+					}
+				}
 				if latest.ValuationDate != tc.redeemedDate || latest.AmountCents != input.FinalAmountCents {
 					t.Fatalf("final position=%+v", latest)
 				}
@@ -1045,6 +1052,28 @@ func TestInvestmentLifecycleRedeemTemporalOrder(t *testing.T) {
 				t.Fatal("redeem changed ledger or account balance")
 			}
 		})
+	}
+}
+
+func TestInvestmentLifecycleRedeemIgnoresFutureLegacyPosition(t *testing.T) {
+	pools, _, inv := newInvestmentLifecycleDB(t)
+	insertValuationRow(t, pools.Immediate, "future-legacy", "ws-a", inv.ID, "2030-01-01", 200000)
+	if err := RedeemInvestment(context.Background(), pools.Immediate, RedeemInvestmentInput{
+		WorkspaceID: "ws-a", InvestmentID: inv.ID, ActingUserID: "user-b",
+		RedeemedDate: "2026-09-15", FinalAmountCents: 100000,
+	}); err != nil {
+		t.Fatalf("future legacy position blocked redemption: %v", err)
+	}
+	positions, err := GetInvestmentValuations(context.Background(), pools.DB, "ws-a", inv.ID)
+	if err != nil || len(positions) != 2 {
+		t.Fatalf("positions=%+v err=%v", positions, err)
+	}
+	if positions[len(positions)-1].ValuationDate != "2030-01-01" || positions[0].ValuationDate != "2026-09-15" {
+		t.Fatalf("future row was not preserved separately: %+v", positions)
+	}
+	current, fromPrincipal, err := GetCurrentInvestmentValue(context.Background(), pools.DB, "ws-a", inv.ID)
+	if err != nil || fromPrincipal || current != 100000 {
+		t.Fatalf("current after redemption=%d fromPrincipal=%v err=%v", current, fromPrincipal, err)
 	}
 }
 
@@ -1127,8 +1156,11 @@ func TestInvestmentLifecycleValidationAndIsolation(t *testing.T) {
 	}
 	input := investmentRedeemInput(inv.ID)
 	input.RedeemedDate = "9999-12-31"
-	if err := RedeemInvestment(ctx, pools.Immediate, input); err != nil {
-		t.Fatalf("future date rejected: %v", err)
+	if err := RedeemInvestment(ctx, pools.Immediate, input); !errors.Is(err, ErrInvestmentValidation) {
+		t.Fatalf("future date accepted: %v", err)
+	}
+	if countRows(t, pools.DB, `SELECT COUNT(*) FROM investment_valuations`) != 0 {
+		t.Fatal("future redemption wrote a valuation")
 	}
 }
 

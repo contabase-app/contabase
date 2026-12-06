@@ -177,7 +177,7 @@ func GetInvestmentPurchaseDetail(ctx context.Context, db *sql.DB, workspace, id 
 	if err != nil {
 		return InvestmentDetail{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, workspace_id, investment_id, valuation_date, amount_cents, created_by, created_at, updated_by, updated_at FROM investment_valuations WHERE workspace_id = ? AND investment_id = ? ORDER BY valuation_date, id`, workspace, id)
+	rows, err := tx.QueryContext(ctx, `SELECT id, workspace_id, investment_id, valuation_date, amount_cents, created_by, created_at, updated_by, updated_at FROM investment_valuations WHERE workspace_id = ? AND investment_id = ? AND valuation_date <= ? ORDER BY valuation_date, id`, workspace, id, valuationCutoffFor(inv))
 	if err != nil {
 		return InvestmentDetail{}, err
 	}

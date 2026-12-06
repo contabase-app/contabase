@@ -40,6 +40,17 @@ O export rápido do painel gera apenas um `.db` avulso. Para restaurá-lo no flu
 
 Backups antigos ou sem manifesto usam o **modo legado explícito** do formulário. Ele não é ativado automaticamente pela ausência do arquivo e continua validando schema, integridade e foreign keys. O checksum do manifesto é evidência de integridade, não autenticação contra adulteração intencional.
 
+A importação administrativa aceita arquivos de até 50 MiB e estende o prazo de leitura e de resposta para 15 minutos, porque o prazo global do servidor (60 s de leitura e 120 s de escrita) é curto para um backup representativo em conexão lenta. Se a instalação usa reverse proxy, configure também limites compatíveis; caso contrário, o proxy pode cortar o upload antes de o ContaBase concluir:
+
+```nginx
+client_max_body_size 50m;
+client_body_timeout 15m;
+proxy_read_timeout 15m;
+proxy_send_timeout 15m;
+```
+
+Em Caddy ou outro proxy, ajuste os timeouts equivalentes de leitura e escrita do corpo. O painel só afirma sucesso depois de receber a confirmação do servidor; se a conexão cair, ele mostra resultado não confirmado e orienta a verificar o estado antes de tentar novamente.
+
 Restaurar um backup descarta todas as gravações feitas depois dele. Use um binário compatível com o schema restaurado e preserve uma cópia do banco atual se houver dados recentes a analisar.
 
 ## Backup operacional
@@ -88,6 +99,12 @@ Na Beta 8, o updater tambem publica o snapshot pre-migration com
 eles sao a referencia para o restore normal e para o retorno explicito a Beta 7.
 O schema 83 remove as estruturas de Reservas e nao possui down migration; depois
 que o banco for aberto pela Beta 8, nao existe downgrade in-place.
+
+Na Beta 11, o schema 84 aplica a migration `investment_patrimony_integration`
+sobre o schema 83. Preserve o snapshot pre-migration e o manifesto: o retorno a
+Beta 10 exige restore desse pacote compativel com o binario anterior. A migration
+84 tambem nao possui down migration e nao preserva gravacoes posteriores ao
+backup.
 
 ## O que precisa ser preservado
 

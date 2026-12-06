@@ -173,6 +173,22 @@ test('payment status keeps one toggle with a dynamic accessible label', () => {
   assert.match(js, /btn\.setAttribute\('aria-label', isPaid \? 'Pago[^']*' : 'Pendente[^']*'\)/);
 });
 
+test('edit payment confirmation reuses the single visible date field', () => {
+  // The pending edit keeps exactly one visible date field per environment;
+  // the payment confirmation state lives in a nameless hidden carrier and the
+  // request payload is assembled by applyEditPaymentSwap — never by a second
+  // date input in the sheet.
+  assert.doesNotMatch(template, /name="payment_date"/);
+  assert.doesNotMatch(template, /editPaymentDateField/);
+  assert.match(template, /<input type="hidden" id="editPaymentDate" data-payment-timezone="\{\{\.PaymentTimezone\}\}">/);
+  assert.match(template, /id="dueDateInputLabel"[^>]*>Data de vencimento</);
+  const js = fs.readFileSync(path.join(__dirname, 'form-lancamento.js'), 'utf8');
+  assert.match(js, /ns\.applyEditPaymentSwap = function/);
+  assert.match(js, /params\.set\('payment_date', field\.value\)/);
+  assert.match(js, /params\.set\('data', field\.dataset\.editOriginalDate\)/);
+  assert.match(js, /params\.set\('due_date', field\.dataset\.editOriginalDate\)/);
+});
+
 test('amount field and payment status are independent layout blocks', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'sheet-form.css'), 'utf8');
   assert.match(template, /class="sheet-amount-controls"/);
@@ -242,7 +258,7 @@ function fakeElement(overrides = {}) {
   return element;
 }
 
-function runtime() {
+function runtime(DateClass = Date) {
   const listeners = new Map();
   const elements = new Map();
   const tabs = ['despesa', 'receita', 'transferencia'].map((type) => fakeElement({
@@ -256,7 +272,7 @@ function runtime() {
     },
     body: { addEventListener: () => {} },
     getElementById: (id) => elements.get(id) || null,
-    querySelector: () => null,
+    querySelector: (selector) => elements.get(selector.slice(1)) || null,
     querySelectorAll: (selector) => (selector === '[data-type]' ? tabs : []),
     contains: () => false
   };
@@ -273,6 +289,7 @@ function runtime() {
     console,
     URL,
     Intl,
+    Date: DateClass,
     Number,
     CustomEvent: class CustomEvent {
       constructor(type, init) {
@@ -428,6 +445,177 @@ test('date label follows Personal persisted fields and keeps Business competence
   form.dataset.isBusiness = 'true';
   ns.syncDateLabel();
   assert.equal(label.textContent, 'Data de competência');
+});
+
+test('FAB reuses the single date field for payment confirmation and keeps manual edits', () => {
+  class FrozenDate extends Date {
+    constructor() { super('2026-12-05T15:00:00Z'); }
+  }
+  const pendingLabel = { despesa: 'Data de vencimento', receita: 'Data de recebimento prevista' };
+  for (const type of ['despesa', 'receita']) {
+    for (const transactionDate of ['2026-12-01', '2026-12-05', '2026-12-15']) {
+      const { ns, document, elements } = runtime(FrozenDate);
+      const events = new Map();
+      const btn = fakeElement({ addEventListener: (name, fn) => events.set(name, fn) });
+      const payment = fakeElement({ dataset: { paymentTimezone: 'America/Sao_Paulo' } });
+      const field = fakeElement({ value: transactionDate, dataset: { todayCivil: '2026-12-05' } });
+      const label = fakeElement({ textContent: pendingLabel[type] });
+      const status = fakeElement({ value: 'pending' });
+      const notice = fakeElement({ classes: ['hidden'] });
+      elements.set('editPaymentDate', payment);
+      elements.set('statusPagamentoBtn', btn);
+      elements.set('statusPagamentoHidden', status);
+      elements.set('tipoLancamento', fakeElement({ value: type }));
+      elements.set('origemTipo', fakeElement({ value: 'conta' }));
+      elements.set('dataLancamento', field);
+      elements.set('dataLancamentoLabel', label);
+      elements.set('paymentScheduleNotice', notice);
+      elements.set('lancamento-form', fakeElement({ dataset: { isEdit: 'true', initialStatus: 'pending' } }));
+
+      ns.initPaymentStatusControls(document);
+      ns.syncPaymentStatusUI();
+      assert.equal(field.value, transactionDate);
+      assert.equal(label.textContent, pendingLabel[type]);
+      assert.equal(ns.isEditPaymentActive(), false);
+
+      events.get('click')();
+      assert.equal(field.value, '2026-12-05');
+      assert.equal(field.dataset.editOriginalDate, transactionDate);
+      assert.equal(field.required, true);
+      assert.equal(label.textContent, 'Data de pagamento');
+      assert.equal(ns.isEditPaymentActive(), true);
+      assert.equal(notice.classList.contains('hidden'), true);
+
+      field.value = '2026-12-10';
+      ns.updatePaymentScheduleNotice();
+      assert.equal(field.value, '2026-12-10');
+      assert.equal(notice.classList.contains('hidden'), false);
+      field.value = '2026-12-03';
+      ns.updatePaymentScheduleNotice();
+      assert.equal(notice.classList.contains('hidden'), true);
+      assert.equal(field.value, '2026-12-03');
+
+      events.get('click')();
+      assert.equal(field.value, transactionDate);
+      assert.equal(field.dataset.editOriginalDate, undefined);
+      assert.equal(field.required, false);
+      assert.equal(label.textContent, pendingLabel[type]);
+      assert.equal(ns.isEditPaymentActive(), false);
+      assert.equal(status.value, 'pending');
+    }
+  }
+});
+
+test('FAB recomputes the civil day when a sheet stays open across midnight', () => {
+  for (const [zone, instant, expected] of [
+    ['America/Sao_Paulo', '2026-12-01T02:59:59Z', '2026-11-30'],
+    ['America/Sao_Paulo', '2026-12-01T03:00:00Z', '2026-12-01'],
+    ['UTC', '2026-12-01T00:00:00Z', '2026-12-01']
+  ]) {
+    class FrozenDate extends Date {
+      constructor() { super(instant); }
+    }
+    const { ns, elements } = runtime(FrozenDate);
+    let click;
+    const payment = fakeElement({ dataset: { paymentTimezone: zone } });
+    const field = fakeElement({ value: '2026-12-15', dataset: { todayCivil: '2026-11-30' } });
+    elements.set('statusPagamentoBtn', fakeElement({ addEventListener: (_, fn) => { click = fn; } }));
+    elements.set('statusPagamentoHidden', fakeElement({ value: 'pending' }));
+    elements.set('tipoLancamento', fakeElement({ value: 'despesa' }));
+    elements.set('origemTipo', fakeElement({ value: 'conta' }));
+    elements.set('dataLancamento', field);
+    elements.set('editPaymentDate', payment);
+    elements.set('lancamento-form', fakeElement({ dataset: { isEdit: 'true' } }));
+
+    ns.activateEditPayment();
+    assert.equal(field.value, expected, zone);
+  }
+});
+
+test('submission swap restores the original date and only sends payment_date once active', () => {
+  const { ns, elements } = runtime();
+  const field = fakeElement({ value: '2026-12-15', dataset: { todayCivil: '2026-12-05' } });
+  const payment = fakeElement({ dataset: { paymentTimezone: 'UTC' } });
+  const form = fakeElement({
+    id: 'lancamento-form',
+    dataset: { isEdit: 'true', isBusiness: 'false', initialStatus: 'pending' }
+  });
+  elements.set('lancamento-form', form);
+  elements.set('dataLancamento', field);
+  elements.set('editPaymentDate', payment);
+  elements.set('statusPagamentoHidden', fakeElement({ value: 'paid' }));
+  elements.set('tipoLancamento', fakeElement({ value: 'despesa' }));
+  elements.set('origemTipo', fakeElement({ value: 'conta' }));
+
+  const calls = [];
+  const params = { set: (name, value) => calls.push([name, value]) };
+  ns.applyEditPaymentSwap({ target: form, detail: { parameters: params } });
+  assert.deepEqual(calls, []);
+
+  payment.dataset.active = 'true';
+  field.dataset.editOriginalDate = '2026-12-15';
+  field.value = '2026-12-05';
+  payment.value = '2026-12-05';
+  ns.applyEditPaymentSwap({ target: form, detail: { parameters: params } });
+  assert.deepEqual(calls, [['payment_date', '2026-12-05'], ['data', '2026-12-15']]);
+
+  form.dataset.isBusiness = 'true';
+  calls.length = 0;
+  elements.set('dueDateInput', field);
+  ns.applyEditPaymentSwap({ target: form, detail: { parameters: params } });
+  assert.deepEqual(calls, [['payment_date', '2026-12-05'], ['due_date', '2026-12-15']]);
+
+  ns.applyEditPaymentSwap({ target: fakeElement({ id: 'other-form' }), detail: { parameters: params } });
+  assert.equal(calls.length, 2);
+});
+
+test('Business keeps the competence field and relabels the due field as the payment date', () => {
+  class FrozenDate extends Date {
+    constructor() { super('2026-12-05T15:00:00Z'); }
+  }
+  const { ns, document, elements } = runtime(FrozenDate);
+  const events = new Map();
+  const btn = fakeElement({ addEventListener: (name, fn) => events.set(name, fn) });
+  const payment = fakeElement({ dataset: { paymentTimezone: 'America/Sao_Paulo' } });
+  const competence = fakeElement({ value: '2026-12-01', dataset: { todayCivil: '2026-12-05' } });
+  const competenceLabel = fakeElement({ textContent: 'Data de competência' });
+  const due = fakeElement({ value: '2026-12-17' });
+  const dueLabel = fakeElement({ textContent: 'Data de vencimento' });
+  const dueSection = fakeElement({ classes: [] });
+  const status = fakeElement({ value: 'pending' });
+  elements.set('editPaymentDate', payment);
+  elements.set('statusPagamentoBtn', btn);
+  elements.set('statusPagamentoHidden', status);
+  elements.set('tipoLancamento', fakeElement({ value: 'despesa' }));
+  elements.set('origemTipo', fakeElement({ value: 'conta' }));
+  elements.set('dataLancamento', competence);
+  elements.set('dataLancamentoLabel', competenceLabel);
+  elements.set('dueDateInput', due);
+  elements.set('dueDateInputLabel', dueLabel);
+  elements.set('dueDateSection', dueSection);
+  elements.set('lancamento-form', fakeElement({ dataset: { isEdit: 'true', isBusiness: 'true', initialStatus: 'pending' } }));
+
+  ns.initPaymentStatusControls(document);
+  ns.syncPaymentStatusUI();
+  assert.equal(competence.value, '2026-12-01');
+  assert.equal(due.value, '2026-12-17');
+  assert.equal(dueLabel.textContent, 'Data de vencimento');
+  assert.equal(dueSection.classList.contains('hidden'), false);
+
+  events.get('click')();
+  assert.equal(due.value, '2026-12-05');
+  assert.equal(due.dataset.editOriginalDate, '2026-12-17');
+  assert.equal(dueLabel.textContent, 'Data de pagamento');
+  assert.equal(dueSection.classList.contains('hidden'), false);
+  assert.equal(competence.value, '2026-12-01');
+  assert.equal(competenceLabel.textContent, 'Data de competência');
+
+  events.get('click')();
+  assert.equal(due.value, '2026-12-17');
+  assert.equal(due.dataset.editOriginalDate, undefined);
+  assert.equal(dueLabel.textContent, 'Data de vencimento');
+  assert.equal(dueSection.classList.contains('hidden'), false);
+  assert.equal(status.value, 'pending');
 });
 
 test('validateTransferAccounts blocks same-account transfers with a visible message', () => {

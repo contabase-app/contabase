@@ -200,6 +200,22 @@ func TestAdminImportBackupRejectsInvalidSchema(t *testing.T) {
 	}
 }
 
+func TestAdminImportBackupRejectsFutureSchema(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "future.db")
+	db := createRestoreTestDB(t, path, "future")
+	if _, err := db.Exec(`INSERT INTO schema_migrations(version, name) VALUES (85, 'future_schema')`); err != nil {
+		_ = db.Close()
+		t.Fatalf("seed future schema marker: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSQLiteBackupCandidate(path); err == nil {
+		t.Fatal("future schema backup was accepted")
+	}
+}
+
 func TestAdminImportBackupUsesCustomDatabasePath(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "tenant-db.db")

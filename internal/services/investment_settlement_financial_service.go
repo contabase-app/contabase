@@ -232,6 +232,27 @@ func ApplyInvestmentSettlement(ctx context.Context, db *sql.DB, in ApplyInvestme
 			return zero, err
 		}
 	}
+	// A partial C2A settlement seals the remainder position. Its evidence must
+	// evolve append-only from WDR to C2A without updating the sealed row.
+	if proof.Remaining != nil {
+		if err := refreshValuationClosureTx(ctx, tx, in.WorkspaceID, in.InvestmentID, proof.Remaining.Snapshot.Position.ID, in.CreatedBy); err != nil {
+			return zero, err
+		}
+	} else if w.Mode == InvestmentWithdrawalTotal {
+		// A total C2A may seal a legitimate zero position on the withdrawal
+		// date. Its evidence follows the same append-only transition.
+		var zeroValuationID string
+		err := tx.QueryRowContext(ctx, `SELECT id FROM investment_valuations
+			WHERE workspace_id=? AND investment_id=? AND valuation_date=? AND amount_cents=0
+			ORDER BY id LIMIT 1`, in.WorkspaceID, in.InvestmentID, w.WithdrawalDate).Scan(&zeroValuationID)
+		if err == nil {
+			if err := refreshValuationClosureTx(ctx, tx, in.WorkspaceID, in.InvestmentID, zeroValuationID, in.CreatedBy); err != nil {
+				return zero, err
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return zero, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return zero, &InvestmentCommitError{err: err}
 	}

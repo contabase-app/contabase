@@ -27,6 +27,8 @@ func newInvestmentB3B4Templates(t *testing.T) *template.Template {
 		resolveTemplatePath(t, "templates/components/investimento_retirada_form.html"),
 		resolveTemplatePath(t, "templates/components/investimento_cancelamento.html"),
 		resolveTemplatePath(t, "templates/components/investimento_estorno.html"),
+		resolveTemplatePath(t, "templates/components/investment_b11_patrimony.html"),
+		resolveTemplatePath(t, "templates/components/investment_account_evaluation.html"),
 		resolveTemplatePath(t, "templates/components/app_shell.html"),
 	))
 }
@@ -132,22 +134,26 @@ func TestInvestimentosB3B4AccountIdentityFilterAndIndicators(t *testing.T) {
 	}
 
 	body := investmentB3B4Get(t, h, "/investimentos?status=ATIVAS&conta=acc-inv-a")
-	requireInvestmentContains(t, body,
-		alfa.Name, alfaWithoutPosition.Name, "Conta de investimento: Corretora A",
-		"Corretora Antiga (arquivada)", `value="acc-inv-a" selected`,
-		"R$ 5.000,00", "R$ 1.300,00", "R$ 1.100,00",
-	)
+	// Identidade da conta por linha no layout consolidado: instituição e
+	// conta na mesma linha de contexto (antes: rótulo literal
+	// "Conta de investimento: {conta}"). O span é o marcador exato do nome
+	// da conta dentro da identidade da aplicação, e a conta arquivada
+	// segue marcada no filtro.
+	requireInvestmentContains(t, body, alfa.Name, alfaWithoutPosition.Name,
+		"Banco X · <span>Corretora A</span>",
+		"Corretora Antiga (arquivada)", `value="acc-inv-a" selected`, "R$ 5.000,00", "R$ 1.100,00")
 	requireInvestmentAbsent(t, body, beta.Name, foreign.Name, "Corretora B")
-	nominal := investmentIndicatorCard(body, "nominal-yield")
-	requireInvestmentContains(t, nominal, "Não disponível", "sem posição registrada")
-	requireInvestmentContains(t, body, "Rentabilidade percentual:</strong> Não disponível")
+	total := investmentIndicatorCard(body, "dashboard-total")
+	requireInvestmentContains(t, total, "R$ 7.500,00")
+	requireInvestmentContains(t, investmentIndicatorCard(body, "patrimony-total"), "R$ 1.700,00", "2 de 3 aplicações")
+	requireInvestmentContains(t, investmentIndicatorCard(body, "patrimony-nominal"), "Indisponível")
 
 	body = investmentB3B4Get(t, h, "/investimentos?status=ATIVAS&conta=acc-inv-a2")
-	requireInvestmentContains(t, body, beta.Name, "R$ 2.500,00", "R$ 500,00", "R$ 600,00")
+	requireInvestmentContains(t, body, beta.Name, "R$ 2.500,00", "R$ 500,00", "R$ 600,00", "+ R$ 100,00", "+20,00%")
 	requireInvestmentAbsent(t, body, alfa.Name, alfaWithoutPosition.Name, arquivada.Name)
-	nominal = investmentIndicatorCard(body, "nominal-yield")
-	requireInvestmentContains(t, nominal, "+ R$ 100,00")
-	requireInvestmentAbsent(t, nominal, "Não disponível")
+	if filteredTotal := investmentIndicatorCard(body, "dashboard-total"); filteredTotal != total {
+		t.Fatalf("account filter changed the Dashboard scope: %s", filteredTotal)
+	}
 
 	body = investmentB3B4Get(t, h, "/investimentos?status=RESGATADAS&conta=acc-inv-a")
 	requireInvestmentContains(t, body, encerrada.Name, `value="RESGATADAS" selected`, `value="acc-inv-a" selected`)
@@ -190,42 +196,26 @@ func TestInvestimentosB3B4AccountIdentityFilterAndIndicators(t *testing.T) {
 }
 
 func TestInvestimentosB4IndicatorsFailClosed(t *testing.T) {
-	account := investmentAccountOption{ID: "acc-inv-a", Name: "Corretora A", BalanceCents: 12345}
-	active := []models.Investment{{ID: "inv-a", WorkspaceID: "ws-a", AccountID: "acc-inv-a", Status: models.InvestmentStatusAtiva}}
-	purchases := map[string]services.InvestmentPurchaseTotal{
-		"inv-a": {TotalCents: 100000, Count: 1, LatestDate: "2026-01-10"},
+	position := services.InvestmentPositionEvaluation{Available: true, PrincipalCents: 100000, ValueCents: 110000}
+	view := applicationView(position, true)
+	if !view.VariationComparable || view.Variation != "+ R$ 100,00" || view.Capital != "R$ 1.000,00" {
+		t.Fatalf("valid indicators: %+v", view)
 	}
-
-	summary := investmentSummary{ActiveCount: 1, KnownCount: 1, KnownTotalCents: 110000}
-	if err := applyInvestmentAccountIndicators(&summary, account, active, purchases, nil); err != nil {
-		t.Fatal(err)
+	position.HasWithdrawals = true
+	view = applicationView(position, true)
+	if view.VariationComparable || view.Variation != "Indisponível" || !strings.Contains(view.Reason, "resgatados") {
+		t.Fatalf("withdrawal must block nominal variation: %+v", view)
 	}
-	if !summary.NominalYieldAvailable || summary.NominalYield != "+ R$ 100,00" || summary.AccountBalance != "R$ 123,45" || summary.PrincipalTotal != "R$ 1.000,00" {
-		t.Fatalf("valid indicators: %+v", summary)
+	position.HasWithdrawals, position.UsesEstimate = false, true
+	view = applicationView(position, true)
+	if view.VariationComparable || view.PositionComparable || view.Variation != "Indisponível" {
+		t.Fatalf("estimate must remain separate: %+v", view)
 	}
-
-	summary = investmentSummary{ActiveCount: 1, WithoutPosition: 1, KnownCount: 0}
-	if err := applyInvestmentAccountIndicators(&summary, account, active, purchases, nil); err != nil {
-		t.Fatal(err)
-	}
-	if summary.NominalYieldAvailable || summary.NominalYield != "Não disponível" || !strings.Contains(summary.NominalYieldReason, "sem posição registrada") {
-		t.Fatalf("missing position: %+v", summary)
-	}
-
-	summary = investmentSummary{ActiveCount: 1, WithoutPosition: 1, StalePositions: 1, KnownCount: 0}
-	if err := applyInvestmentAccountIndicators(&summary, account, active, purchases, nil); err != nil {
-		t.Fatal(err)
-	}
-	if summary.NominalYieldAvailable || !strings.Contains(summary.NominalYieldReason, "desatualizada") {
-		t.Fatalf("stale position: %+v", summary)
-	}
-
-	summary = investmentSummary{ActiveCount: 1, KnownCount: 1, KnownTotalCents: 110000}
-	if err := applyInvestmentAccountIndicators(&summary, account, active, purchases, map[string]bool{"inv-a": true}); err != nil {
-		t.Fatal(err)
-	}
-	if summary.NominalYieldAvailable || !strings.Contains(summary.NominalYieldReason, "retiradas") {
-		t.Fatalf("withdrawal must block nominal yield: %+v", summary)
+	position.HasWithdrawals, position.UsesEstimate, position.Available = false, false, false
+	position.Reason = "Resgate posterior à posição sem redução patrimonial C2A confirmada."
+	view = applicationView(position, true)
+	if view.PositionComparable || view.Position != "Indisponível" || strings.Contains(view.Reason, "C2A") {
+		t.Fatalf("unresolved withdrawal: %+v", view)
 	}
 }
 

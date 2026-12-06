@@ -310,6 +310,9 @@ function makeRuntime() {
     },
     get pendingTimers() {
       return timers.size;
+    },
+    get pendingDelays() {
+      return [...timers.values()].map((timer) => timer.delay);
     }
   };
 }
@@ -558,6 +561,13 @@ test('falha de rede e timeout htmx permanecem indeterminados', () => {
     });
     assert.equal(next.defaultPrevented, false);
   }
+});
+
+test('watchdog do import acompanha o deadline estendido do servidor', () => {
+  const runtime = makeRuntime();
+  runtime.selectValidFile();
+  runtime.beforeRequest();
+  assert.deepEqual(runtime.pendingDelays, [31 * 60 * 1000]);
 });
 
 test('watchdog próprio aborta e registra timeout como indeterminado', () => {

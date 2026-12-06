@@ -256,11 +256,13 @@
   });
 
   // Watchdog de timeout próprio. O htmx 2.x não possui hx-timeout por
-  // elemento (só htmx.config.timeout global), então a rota de importação
-  // aborta por conta própria aos 150s — acima do WriteTimeout do servidor
-  // (120s). A operação pode ter sido concluída no servidor mesmo sem
-  // resposta: estado indeterminado, nunca "cancelada".
-  var IMPORT_TIMEOUT_MS = 150000;
+  // elemento (só htmx.config.timeout global). A rota de importação permite
+  // até 15 min de leitura e 15 min de resposta, acima dos timeouts globais de
+  // 60s/120s; o watchdog cobre a soma dos dois prazos para não abortar uma
+  // importação que o servidor ainda pode concluir. A operação pode ter sido
+  // concluída no servidor mesmo sem resposta: estado indeterminado, nunca
+  // "cancelada".
+  var IMPORT_TIMEOUT_MS = 31 * 60 * 1000;
   var inflight = null;
 
   function importTimeout(form, xhr) {

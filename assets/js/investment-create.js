@@ -31,7 +31,15 @@
 
     document.addEventListener('htmx:responseError', function (event) {
         var xhr = event.detail && event.detail.xhr;
+        var form = createForm(event);
+        var details = form && form.querySelector('[data-investment-complement]');
+        if (details && xhr && xhr.status === 400) details.open = true;
         showError(event, xhr && xhr.responseText.trim() || 'Não foi possível registrar. Confira os dados e tente novamente.');
+    }, true);
+
+    document.addEventListener('invalid', function (event) {
+        var details = event.target.closest('[data-investment-complement]');
+        if (details) details.open = true;
     }, true);
 
     document.addEventListener('htmx:sendError', function (event) {
@@ -155,30 +163,10 @@
         var el = event.target;
         if (!el || !el.matches) return;
         if (el.matches('[data-investment-money]')) formatField(el, event, false);
-        if (el.matches('[data-investment-search]')) {
-            var query = el.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
-            var visible = 0;
-            document.querySelectorAll('[data-investment-row]').forEach(function (row) {
-                var text = row.querySelector('.investment-identity').textContent.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
-                row.hidden = !text.includes(query);
-                if (!row.hidden) visible++;
-            });
-            document.querySelector('[data-investment-search-empty]').hidden = visible !== 0;
-        }
     });
     document.addEventListener('blur', function (event) {
         if (event.target.matches && event.target.matches('[data-investment-money]')) formatField(event.target, null, true);
     }, true);
-
-    // The select filters on its own once scripting is on; the submit button
-    // remains as the no-JS path.
-    document.querySelectorAll('[data-investment-filter-submit]').forEach(function (el) { el.hidden = true; });
-    document.addEventListener('change', function (event) {
-        var el = event.target;
-        if (!el || !el.matches || !el.matches('[data-investment-filter]') || !el.form) return;
-        if (el.form.requestSubmit) el.form.requestSubmit();
-        else el.form.submit();
-    });
 
     function openPanel(panel, opener) {
         if (!panel) return;
@@ -191,6 +179,11 @@
     document.addEventListener('click', function (event) {
         var opener = event.target.closest('[data-investment-open]');
         if (opener) openPanel(document.getElementById(opener.dataset.investmentOpen), opener);
+        // Um item do menu contextual abre o formulário e encerra o menu para
+        // que ele não reapareça aberto quando o diálogo for fechado.
+        document.querySelectorAll('[data-investment-menu][open]').forEach(function (menu) {
+            if (opener || !menu.contains(event.target)) menu.open = false;
+        });
         // The reversal drawer is shared by every purchase of the page: the
         // opener carries the target identity and the drawer resets any
         // preview left by a previously opened purchase.
@@ -199,9 +192,11 @@
             var panel = document.getElementById('investment-reversal-panel');
             var purchase = panel && panel.querySelector('input[name="purchase_id"]');
             var label = panel && panel.querySelector('[data-investment-reversal-label]');
+            var amount = panel && panel.querySelector('[data-investment-reversal-amount]');
             var preview = panel && panel.querySelector('#investment-reversal-preview');
             if (purchase) purchase.value = reversalOpener.dataset.reversalPurchaseId || '';
             if (label) label.textContent = reversalOpener.dataset.reversalPurchaseLabel || '—';
+            if (amount) amount.textContent = reversalOpener.dataset.reversalPurchaseAmount || '';
             if (preview) preview.textContent = '';
             openPanel(panel, reversalOpener);
         }
@@ -215,7 +210,15 @@
     document.querySelectorAll('[data-investment-panel]').forEach(function (panel) {
         panel.addEventListener('close', function () {
             var opener = openers.get(panel);
-            if (opener && opener.isConnected) opener.focus();
+            if (!opener || !opener.isConnected) return;
+            // O item do menu fica oculto quando o menu é fechado; nesse caso o
+            // foco volta para o controle que abre o menu.
+            var menu = opener.closest('[data-investment-menu]');
+            if (menu && !menu.open) {
+                var summary = menu.querySelector('summary');
+                if (summary) { summary.focus(); return; }
+            }
+            opener.focus();
         });
     });
     // Funding mode: "record" is the explicit no-transfer choice (money already
@@ -240,15 +243,59 @@
         var el = event.target;
         if (el && el.matches && el.matches('[data-investment-funding-mode]')) syncFundingMode(el);
     });
+    function syncKindChoice(select) {
+        var input = select.form.querySelector('[data-investment-kind-custom]');
+        var custom = select.value === 'custom';
+        input.disabled = !custom;
+        input.required = custom;
+    }
+    document.addEventListener('change', function (event) {
+        if (event.target.matches('[data-investment-kind-choice]')) syncKindChoice(event.target);
+    });
+    document.querySelectorAll('[data-investment-kind-choice]').forEach(syncKindChoice);
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !event.target.closest) return;
+        var open = event.target.closest('[data-investment-menu][open], [data-investment-filters][open]');
+        if (open) {
+            open.open = false;
+            open.querySelector('summary').focus();
+        }
+    });
+
+    var focusListAfterSwap = '';
+    document.addEventListener('htmx:beforeRequest', function (event) {
+        var trigger = event.detail && event.detail.elt;
+        if (!trigger) return;
+        if (trigger.id === 'investment-clear-filters') focusListAfterSwap = 'investment-search';
+        if (trigger.id === 'investment-filters') {
+            focusListAfterSwap = document.activeElement && document.activeElement.closest('[data-investment-filters]')
+                ? 'investment-filter-toggle' : '';
+        }
+    });
+    document.addEventListener('htmx:afterSettle', function (event) {
+        var target = event.detail && event.detail.target;
+        if (!focusListAfterSwap || !target || target.id !== 'investment-list') return;
+        var focus = document.getElementById(focusListAfterSwap);
+        focusListAfterSwap = '';
+        if (focus) focus.focus();
+    });
     document.querySelectorAll('[data-investment-funding-mode]:checked').forEach(syncFundingMode);
 
     document.querySelectorAll('[data-investment-money]').forEach(function (el) { formatField(el, null, true); });
     document.querySelectorAll('[data-investment-dial-help]').forEach(function (el) {
         el.textContent = 'Ao digitar, os dois últimos números são centavos (1644041 = R$ 16.440,41). Cole valores em reais, como 16.440,41.' + (el.dataset.investmentDialHelp === 'zero' ? ' Zero é permitido.' : ' O valor deve ser positivo.');
     });
-    document.querySelectorAll('[data-investment-search-control]').forEach(function (el) { el.hidden = false; });
     var failedPanel = document.querySelector('[data-investment-reopen]');
     if (failedPanel) openPanel(failedPanel, document.querySelector('[data-investment-open]'));
+    else if (typeof window !== 'undefined') {
+        var action = window.location.hash.slice(1);
+        var target = ['novo-aporte', 'atualizar-posicao', 'editar-investimento', 'resgatar-investimento'].includes(action)
+            ? document.querySelector('[data-investment-quick-action="' + action + '"]') : null;
+        if (target) {
+            openPanel(document.getElementById(target.dataset.investmentOpen), target);
+            window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        }
+    }
 
     // Lifecycle/edit errors stay within the currently open form, as creation
     // errors already do above. No swap means entered values and focus survive.
@@ -270,4 +317,138 @@
         feedback.focus();
         event.stopPropagation();
     }, true);
+}());
+
+// Position closure: prior operations default to included, same-day operations
+// require an explicit choice, and operations after the position stay out.
+(function () {
+    function syncClosureDecisions(form) {
+        var dateInput = form.querySelector('[data-valuation-date]');
+        var selected = dateInput ? dateInput.value : '';
+        var section = form.querySelector('[data-valuation-decisions]');
+        var visible = 0;
+        form.querySelectorAll('[data-operation-date]').forEach(function (row) {
+            var select = row.querySelector('select[name="decision"]');
+            if (!select || select.options.length < 3) return;
+            var operationDate = row.getAttribute('data-operation-date') || '';
+            var recordedDate = row.getAttribute('data-operation-recorded') || '';
+            var initial = row.getAttribute('data-operation-initial') === 'true';
+            var needsDecision = false;
+            if (selected && operationDate) {
+                if (operationDate === selected) {
+                    // The observation may have happened before or after a
+                    // same-day operation; only the user can say.
+                    needsDecision = true;
+                } else if (operationDate < selected && !initial && recordedDate && recordedDate > selected) {
+                    // A contribution entered after the observation is
+                    // retroactive even though its economic date is earlier.
+                    needsDecision = true;
+                }
+            }
+            row.hidden = !needsDecision;
+            select.required = needsDecision;
+            select.value = '';
+            if (needsDecision) visible++;
+        });
+        if (section) section.hidden = visible === 0;
+    }
+
+    function formFrom(event) {
+        var target = event.target;
+        if (!target || !target.closest) return null;
+        return target.closest('form[data-investment-closure-form]');
+    }
+
+    document.addEventListener('change', function (event) {
+        if (!event.target || !event.target.matches('[data-valuation-date]')) return;
+        var form = formFrom(event);
+        if (form) syncClosureDecisions(form);
+    });
+
+    function syncAll() {
+        document.querySelectorAll('form[data-investment-closure-form]').forEach(syncClosureDecisions);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', syncAll);
+    } else {
+        syncAll();
+    }
+    document.addEventListener('htmx:load', function (event) {
+        var scope = event.detail && event.detail.elt;
+        if (!scope || !scope.matches) return;
+        if (scope.matches('form[data-investment-closure-form]')) syncClosureDecisions(scope);
+        scope.querySelectorAll('form[data-investment-closure-form]').forEach(syncClosureDecisions);
+    });
+}());
+
+// Withdrawal allocation: one selected application uses the total received;
+// multiple applications require an explicit distribution. The server remains
+// the authority for validation and financial rules.
+(function () {
+    function syncWithdrawalForm(form) {
+        if (!form || !form.matches('[data-investment-withdrawal-form]')) return;
+        var selected = form.querySelectorAll('[data-withdrawal-purchase]:checked');
+        var singleNote = form.querySelector('[data-withdrawal-single-note]');
+        var multipleNote = form.querySelector('[data-withdrawal-multiple-note]');
+        var selectionNote = form.querySelector('[data-withdrawal-selection-note]');
+        var multiple = selected.length > 1;
+        form.querySelectorAll('[data-withdrawal-allocation]').forEach(function (block) {
+            var checkbox = block.querySelector('[data-withdrawal-purchase]');
+            var fields = block.querySelector('.investment-withdrawal-allocation-fields');
+            var receivedField = block.querySelector('[data-withdrawal-received-field]');
+            var received = block.querySelector('[data-withdrawal-received]');
+            var active = checkbox && checkbox.checked;
+            block.classList.toggle('is-selected', !!active);
+            if (fields) fields.hidden = !active;
+            if (receivedField) receivedField.hidden = !active || selected.length === 1;
+            if (received) {
+                received.disabled = !active || selected.length === 1;
+                received.required = !!active && multiple;
+                if (active && selected.length === 1) received.value = '';
+            }
+        });
+        if (selectionNote) selectionNote.hidden = selected.length !== 0;
+        if (singleNote) singleNote.hidden = selected.length !== 1;
+        if (multipleNote) multipleNote.hidden = !multiple;
+    }
+
+    function syncAll(root) {
+        if (!root || !root.querySelectorAll) return;
+        if (root.matches && root.matches('[data-investment-withdrawal-form]')) syncWithdrawalForm(root);
+        root.querySelectorAll('form[data-investment-withdrawal-form]').forEach(syncWithdrawalForm);
+    }
+
+    document.addEventListener('change', function (event) {
+        var form = event.target && event.target.closest ? event.target.closest('form[data-investment-withdrawal-form]') : null;
+        if (form) syncWithdrawalForm(form);
+    });
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { syncAll(document); });
+    } else {
+        syncAll(document);
+    }
+    document.addEventListener('htmx:load', function (event) {
+        syncAll(event.detail && event.detail.elt);
+    });
+}());
+
+// Investment list groups and temporary evaluation feedback.
+(function () {
+    document.addEventListener('click', function (event) {
+        var dismiss = event.target && event.target.closest ? event.target.closest('[data-investment-dismiss-flash]') : null;
+        if (dismiss) {
+            var feedback = dismiss.closest('[data-investment-flash]');
+            if (feedback) feedback.remove();
+            return;
+        }
+        var toggle = event.target && event.target.closest ? event.target.closest('[data-investment-group-toggle]') : null;
+        if (!toggle) return;
+        var body = document.getElementById(toggle.getAttribute('aria-controls') || '');
+        if (!body) return;
+        var expanded = toggle.getAttribute('aria-expanded') !== 'false';
+        toggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+        body.hidden = expanded;
+    });
 }());

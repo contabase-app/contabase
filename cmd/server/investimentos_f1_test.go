@@ -42,8 +42,8 @@ func TestF1CreationFormShowsBothModesAndRecordOnlyCreatesWithoutTransfer(t *test
 	for _, want := range []string{
 		`value="transfer" data-investment-funding-mode checked`,
 		`value="record" data-investment-funding-mode`,
-		"Transferir agora",
-		"Dinheiro já está na conta de investimento",
+		"Transferir e aplicar",
+		"Registrar aplicação sem nova transferência",
 		"Sem transferência automática",
 		`name="source_account_id" class="ui-select" required`,
 	} {
@@ -86,6 +86,10 @@ func TestF1FundedLotRecordOnlyReapplicationDistinguishesHistory(t *testing.T) {
 	if !strings.Contains(detail, "Transferência automática") || strings.Count(detail, "Consultar lançamento") != 1 {
 		t.Fatal("funded initial purchase lost its automatic transfer nature")
 	}
+	if !strings.Contains(detail, "O resgate deste investimento está indisponível porque há aportes com transferência vinculada.") ||
+		strings.Contains(detail, `data-investment-open="investment-withdrawal-panel"`) {
+		t.Fatal("funded detail must explain the existing withdrawal restriction")
+	}
 
 	form := f1RecordPurchaseForm("2.000,00")
 	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/compras", h.admin, form, true, false), 303)
@@ -96,7 +100,7 @@ func TestF1FundedLotRecordOnlyReapplicationDistinguishesHistory(t *testing.T) {
 		t.Fatal("record-only reapplication moved balances")
 	}
 	detail = h.request(t, "GET", "/investimentos/"+id+"?purchased=1", h.admin, nil, false, false).Body.String()
-	for _, want := range []string{"Reaplicação registrada com sucesso.", "Transferência automática", "Sem movimentação automática", "3.000,00", "2 compras"} {
+	for _, want := range []string{"Aporte registrado com sucesso.", "Transferência automática", "Sem movimentação automática", "3.000,00", "2 compras"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("mixed history missing %q", want)
 		}

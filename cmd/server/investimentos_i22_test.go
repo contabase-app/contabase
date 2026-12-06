@@ -144,7 +144,7 @@ func TestInvestimentosI22HistoryAllocationStalePositionsAndClosure(t *testing.T)
 	rr := h.request(t, "GET", "/investimentos/"+id+"?withdrawn=PARTIAL", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
 	body := html.UnescapeString(rr.Body.String())
-	for _, want := range []string{"Retirada parcial registrada", "Retiradas", "Total recebido em retiradas", "R$ 200,00", "2 em carteira", "Desatualizada em relação às operações", "Principal baixado: ", ">R$ 80,00<", ">Desconhecido<", "Principal remanescente: ", "Não registra retirada nem movimenta dinheiro.", `name="csrf_token"`, `data-investment-money="zero"`, `hx-sync="this:drop"`} {
+	for _, want := range []string{"Resgate parcial registrado", "Resgates", "Total recebido em resgates", "R$ 200,00", "2 em carteira", "Atualize o valor e revise as operações", "Capital resgatado: ", ">R$ 80,00<", ">Desconhecido<", "Capital original ainda investido: ", "Não registra retirada nem movimenta dinheiro.", `name="csrf_token"`, `data-investment-money="zero"`, `hx-sync="this:drop"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
@@ -154,7 +154,7 @@ func TestInvestimentosI22HistoryAllocationStalePositionsAndClosure(t *testing.T)
 	}
 	list := h.request(t, "GET", "/investimentos", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, list, 200)
-	if !strings.Contains(list.Body.String(), "fora da soma") {
+	if !strings.Contains(list.Body.String(), "Ainda sem posição apurada") {
 		t.Fatal("withdrawal missing from stale consolidation")
 	}
 	form = investmentI22Form(initial, second)
@@ -164,7 +164,7 @@ func TestInvestimentosI22HistoryAllocationStalePositionsAndClosure(t *testing.T)
 	rr = h.request(t, "GET", "/investimentos/"+id+"?withdrawn=TOTAL", h.admin, nil, false, false)
 	requireInvestimentosStatus(t, rr, 200)
 	body = html.UnescapeString(rr.Body.String())
-	for _, want := range []string{"Retirada total registrada", "Nenhuma compra atualmente em carteira", "Integralmente retirada", "Finalizar acompanhamento", "Reaplicar", "R$ 3.100,00"} {
+	for _, want := range []string{"Resgate total registrado", "Nenhuma compra atualmente em carteira", "Integralmente retirada", "Finalizar acompanhamento", "Novo aporte", "R$ 3.100,00"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("total missing %q", want)
 		}

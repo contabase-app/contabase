@@ -1,5 +1,7 @@
 package handlers
 
+import "math"
+
 // Tons semânticos compartilhados pela interface do ContaBase.
 //
 // A regra de cor vive aqui, em um único lugar, e os templates apenas usam
@@ -115,4 +117,32 @@ func progressToneLabel(tone string) string {
 	default:
 		return "Em andamento"
 	}
+}
+
+// Percentuais de consumo de limites compartilhados por Metas e Dashboard.
+//
+// Existem duas bases deliberadamente distintas:
+//
+//   - percentUsedTruncated é a base histórica de Tone/status: truncada, de
+//     modo que a classificação nos valores limítrofes nunca mude por causa
+//     de arredondamento (ex.: 69,96% continua "ok", 99,96% continua "perto
+//     do limite"). Também é a única base que pode ultrapassar 100.
+//   - percentUsedRounded é o percentual de exibição: arredondado ao inteiro
+//     mais próximo (ex.: 25,69% -> 26%), garantindo que Metas e Dashboard
+//     apresentem exatamente o mesmo número para o mesmo consumo. A
+//     representação visual da barra continua limitada a 100 pela superfície.
+//
+// Limites zerados ou inválidos não têm consumo medível: ambas devolvem 0.
+func percentUsedTruncated(spent, maxAmount int64) int {
+	if maxAmount <= 0 {
+		return 0
+	}
+	return int(float64(spent) / float64(maxAmount) * 100)
+}
+
+func percentUsedRounded(spent, maxAmount int64) int {
+	if maxAmount <= 0 {
+		return 0
+	}
+	return int(math.Round(float64(spent) / float64(maxAmount) * 100))
 }

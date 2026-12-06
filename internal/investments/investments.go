@@ -70,7 +70,13 @@ func mulInt64Checked(a, b int64) (int64, error) {
 // valuations sharing one date (a violation of the one-per-day invariant the
 // database enforces), returns an error instead of picking an arbitrary row.
 func CurrentValueCents(inv models.Investment, valuations []models.InvestmentValuation) (int64, error) {
-	best, err := latestValuation(valuations, nil)
+	return CurrentValueCentsAt(inv, valuations, nil)
+}
+
+// CurrentValueCentsAt applies an inclusive civil-date cutoff. Future rows stay
+// preserved in the history but cannot become today's value.
+func CurrentValueCentsAt(inv models.Investment, valuations []models.InvestmentValuation, cutoff *civildate.CivilDate) (int64, error) {
+	best, err := latestValuation(valuations, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -383,7 +389,7 @@ func AggregatePortfolio(items []PortfolioItem, asOf civildate.CivilDate) (Portfo
 		if err != nil {
 			return PortfolioAggregate{}, fmt.Errorf("data de aplicação do investimento %s: %w", inv.ID, err)
 		}
-		current, err := CurrentValueCents(inv, item.Valuations)
+		current, err := CurrentValueCentsAt(inv, item.Valuations, &asOf)
 		if err != nil {
 			return PortfolioAggregate{}, err
 		}
