@@ -19,6 +19,11 @@ type AppShellAccess struct {
 	CanManageOps              bool
 	CanManageGlobal           bool
 	CanManageWorkspaceProfile bool
+	CanInvestmentsRead        bool
+	CanUpdateTransactions     bool
+	CanDeleteTransactions     bool
+	CanSettleTransactions     bool
+	CanSchedulePayments       bool
 }
 
 // QueryAppShellAccess keeps the global V2 navigation aligned with the same
@@ -34,10 +39,16 @@ func QueryAppShellAccess(db reportQueryer, workspaceID, userID string, isBusines
 	isAdmin := role == models.RoleAdmin || role == "ADMINISTRATOR"
 	isManager := role == models.RoleManager || role == "GESTOR"
 	canManageOps := isManager || isAdmin
+	member := models.WorkspaceMember{Role: role}
 	return AppShellAccess{
 		Features:                  features.FromEnv(),
 		CanManageOps:              canManageOps,
 		CanManageGlobal:           isAdmin,
 		CanManageWorkspaceProfile: isBusiness && canManageOps,
+		CanInvestmentsRead:        models.HasPermission(&member, models.PermissionInvestmentsRead),
+		CanUpdateTransactions:     models.HasPermission(&member, "transactions:update"),
+		CanDeleteTransactions:     models.HasPermission(&member, "transactions:delete"),
+		CanSettleTransactions:     models.HasPermission(&member, models.PermissionTransactionsSettle),
+		CanSchedulePayments:       models.HasPermission(&member, "invoices:status_update"),
 	}
 }

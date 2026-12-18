@@ -641,6 +641,9 @@ func TestAdminBackupImportFormPreventsDuplicateSubmits(t *testing.T) {
 		`Ação destrutiva`,
 		`admin-restore-warning`,
 		`DATA_DIR/backups/`,
+		`Backup sem manifesto`,
+		`anexos`,
+		`não são restaurados`,
 	} {
 		if !strings.Contains(markup, want) {
 			t.Fatalf("expected backup import form markup to contain %q", want)
@@ -1027,12 +1030,20 @@ func TestRestoreCandidateManifestPolicy(t *testing.T) {
 			t.Fatal("invalid manifest hash accepted")
 		}
 	})
-	t.Run("manifest for another file", func(t *testing.T) {
+	t.Run("manifest declares another safe file name", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "new.db")
 		createRestoreTestDB(t, path, "new").Close()
 		writeRestoreManifest(t, path, "other.db", "")
+		if err := validateRestoreCandidate(path, true, false); err != nil {
+			t.Fatalf("content-matched renamed manifest rejected: %v", err)
+		}
+	})
+	t.Run("manifest with unsafe file name", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "new.db")
+		createRestoreTestDB(t, path, "new").Close()
+		writeRestoreManifest(t, path, "../escape.db", "")
 		if err := validateRestoreCandidate(path, true, false); err == nil {
-			t.Fatal("manifest from another file accepted")
+			t.Fatal("manifest with path traversal name accepted")
 		}
 	})
 	t.Run("malformed manifest", func(t *testing.T) {
@@ -1082,7 +1093,7 @@ func TestRestoreCandidateManifestPolicy(t *testing.T) {
 			t.Fatal("manifest plus legacy accepted")
 		}
 	})
-	t.Run("renaming does not bypass manifest identity", func(t *testing.T) {
+	t.Run("renaming backup keeps valid manifest", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "original.db")
 		createRestoreTestDB(t, path, "rename").Close()
@@ -1098,8 +1109,8 @@ func TestRestoreCandidateManifestPolicy(t *testing.T) {
 		if err := os.WriteFile(renamed+".manifest.json", data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := validateRestoreCandidate(renamed, true, false); err == nil {
-			t.Fatal("renamed backup bypassed manifest file identity")
+		if err := validateRestoreCandidate(renamed, true, false); err != nil {
+			t.Fatalf("renamed valid backup rejected: %v", err)
 		}
 	})
 }

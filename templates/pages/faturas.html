@@ -60,9 +60,11 @@
         <a class="ui-btn ui-btn--secondary ui-btn--sm" href="{{.PreviousURL}}"><i data-lucide="chevron-left"></i>Mês anterior</a>
         <a class="ui-btn ui-btn--secondary ui-btn--sm" href="{{.NextURL}}">Mês seguinte<i data-lucide="chevron-right"></i></a>
     </div>
+    {{if not .HideOpenInvoice}}
     <form hx-post="{{.OpenInvoiceURL}}" hx-target="#faturas-content" hx-swap="outerHTML" hx-push-url="{{if .IsFaturasIndex}}false{{else}}true{{end}}">
         <button type="submit" class="ui-btn ui-btn--primary"><i data-lucide="plus"></i>Abrir fatura</button>
     </form>
+    {{end}}
 </section>
 {{end}}
 
@@ -76,7 +78,11 @@
 {{end}}
 
 {{define "invoice-summary"}}
-<section id="invoice-summary" {{if and .OOB (not .OOBContent)}}hx-swap-oob="outerHTML"{{end}} class="cb-invoice-summary">
+<section id="invoice-summary" {{if and .OOB (not .OOBContent)}}hx-swap-oob="outerHTML"{{end}} class="cb-invoice-summary"
+    data-invoice-payment-workspace="{{.PartialPaymentWorkspaceID}}"
+    data-invoice-payment-actor="{{.PartialPaymentActorID}}"
+    data-invoice-payment-invoice="{{.InvoiceID}}"
+    data-invoice-payment-status="{{.Status}}">
     {{if not .IsFaturasIndex}}
     <!-- Direct invoice links need card identity because there is no card rail. -->
     <div class="ui-panel cb-invoice-identity">
@@ -264,6 +270,7 @@
                     <i data-lucide="coins" aria-hidden="true"></i><span>Pagamento parcial</span>
                 </button>
 
+                {{if not .HideRefundActions}}
                 <button type="button"
                     hx-get="/cartoes/faturas/reembolso?invoice_id={{.InvoiceID}}"
                     hx-target="#bottom-sheet-container"
@@ -271,6 +278,7 @@
                     class="ui-btn ui-btn--secondary cb-invoice-action-btn">
                     <i data-lucide="undo-2" aria-hidden="true"></i><span>Reembolso geral</span>
                 </button>
+                {{end}}
             </div>
 
             <!-- Explanations remain available without competing with the actions. -->
@@ -307,7 +315,7 @@
                 </button>
             </header>
 
-            <form hx-post="/cartoes/faturas/pagar" hx-target="#faturas-content" hx-swap="outerHTML" class="cb-invoice-modal-form">
+            <form hx-post="/cartoes/faturas/pagar" hx-target="#faturas-content" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="cb-invoice-modal-form">
                 <div class="cb-invoice-modal-body">
                     <div class="cb-invoice-modal-summary">
                         <div class="cb-invoice-modal-figure">
@@ -353,7 +361,13 @@
             </form>
         </div>
     </div>
-    <div id="invoice-partial-payment-modal" data-invoice-payment-modal data-pending-cents="{{.PendingAmountInput}}" data-contabase-overlay data-overlay-priority="120" data-overlay-close="closePartialPaymentModal" class="cb-invoice-overlay fixed inset-0 z-[120] hidden bg-black/60" role="dialog" aria-modal="true" aria-labelledby="invoice-partial-title" aria-describedby="invoice-partial-description">
+    <div id="invoice-partial-payment-modal" data-invoice-payment-modal data-pending-cents="{{.PendingAmountInput}}"
+        data-partial-payment-workspace="{{.PartialPaymentWorkspaceID}}"
+        data-partial-payment-actor="{{.PartialPaymentActorID}}"
+        data-partial-payment-invoice="{{.InvoiceID}}"
+        data-partial-payment-operation="invoice_partial_payment"
+        data-partial-payment-requires-key="{{if .PartialPaymentRequiresKey}}true{{else}}false{{end}}"
+        data-contabase-overlay data-overlay-priority="120" data-overlay-close="closePartialPaymentModal" class="cb-invoice-overlay fixed inset-0 z-[120] hidden bg-black/60" role="dialog" aria-modal="true" aria-labelledby="invoice-partial-title" aria-describedby="invoice-partial-description">
         <div class="cb-invoice-modal">
             <header class="cb-invoice-modal-head">
                 <div class="cb-invoice-modal-heading">
@@ -366,8 +380,9 @@
                 </button>
             </header>
 
-            <form hx-post="/cartoes/faturas/pagar" hx-target="#faturas-content" hx-swap="outerHTML" class="cb-invoice-modal-form">
+            <form hx-post="/cartoes/faturas/pagar" hx-target="#faturas-content" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" data-partial-payment-form class="cb-invoice-modal-form">
                 <div class="cb-invoice-modal-body">
+                    <p class="cb-invoice-modal-error" data-partial-payment-pending-notice aria-live="polite" hidden></p>
                     <div class="cb-invoice-modal-summary">
                         <div class="cb-invoice-modal-figure is-attention">
                             <span class="cb-invoice-modal-label">Saldo pendente</span>
@@ -382,6 +397,7 @@
                     <input type="hidden" name="invoice_id" value="{{.InvoiceID}}">
                     <input type="hidden" name="account_id" value="{{.AccountID}}">
                     <input type="hidden" name="payment_mode" value="partial">
+                    <input type="hidden" name="request_id" value="{{.PartialPaymentRequestID}}">
                     <label class="cb-invoice-field">
                         <span class="ui-label">Valor</span>
                         <input type="text" name="payment_amount" inputmode="numeric" autocomplete="off" placeholder="R$ {{.PendingAmount.Reais}}{{.PendingAmount.Cents}}" data-partial-payment-amount data-money-mask
@@ -407,6 +423,9 @@
                     </div>
                 </div>
                 <footer class="cb-invoice-modal-actions">
+                    <button type="button" class="ui-btn ui-btn--ghost cb-invoice-modal-btn" data-partial-payment-reset hidden>
+                        Novo pagamento
+                    </button>
                     <button type="button" class="ui-btn ui-btn--ghost cb-invoice-modal-btn" data-onclick="closePartialPaymentModal">
                         Cancelar
                     </button>
@@ -485,7 +504,7 @@
             <div class="ui-list cb-invoice-group-rows">
                 {{range .Transactions}}
                 <div data-show-more-item="{{.ListIndex}}">
-                    {{if not .IsProjected}}{{$hasSwipeable = true}}{{end}}
+                    {{if and (not .IsProjected) $canMutateItems}}{{$hasSwipeable = true}}{{end}}
                     {{if .IsProjected}}
                     <div class="ui-row ui-row--invoice cb-invoice-row is-projected">
                         <span class="ui-row__status" aria-hidden="true"><i data-lucide="{{if and .CategoryIcon (ne .CategoryIcon "tag")}}{{.CategoryIcon}}{{else}}repeat{{end}}"></i></span>
@@ -505,7 +524,8 @@
                         </span>
                     </div>
                     {{else}}
-                    <article id="invoice-tx-{{.ID}}" class="invoice-transaction-row" data-tx-id="{{.ID}}"
+                    <article id="invoice-tx-{{.ID}}" class="invoice-transaction-row"
+                        {{if $canMutateItems}}data-tx-id="{{.ID}}"
                         data-swipe-row="true"
                         data-swipe-left-url="/transacoes/{{.ID}}?invoice_id={{$invoiceID}}"
                         data-swipe-left-method="DELETE"
@@ -516,13 +536,15 @@
                         data-swipe-right-swap="none"
                         data-swipe-right-move-scope="{{if .IsInstallmentSeries}}true{{else}}false{{end}}"
                         data-installment-label="{{if .IsInstallmentSeries}}{{.InstallmentNumber}}/{{.TotalInstallments}}{{end}}"
-                        data-swipe-right-vals='{"expected_invoice_id":"{{$invoiceID}}","expected_destination_reference":"{{$nextReference}}","expected_updated_at":"{{.UpdatedAt}}","expected_move_scope":"{{if .IsSeries}}chain{{else}}single{{end}}"}'>
+                        data-swipe-right-vals='{"expected_invoice_id":"{{$invoiceID}}","expected_destination_reference":"{{$nextReference}}","expected_updated_at":"{{.UpdatedAt}}","expected_move_scope":"{{if .IsSeries}}chain{{else}}single{{end}}"}'{{end}}>
+                        {{if $canMutateItems}}
                         <div data-swipe-bg-left class="cb-invoice-swipe-bg cb-invoice-swipe-bg--delete" aria-hidden="true">
                             <i data-lucide="trash-2"></i>
                         </div>
                         <div data-swipe-bg-right class="cb-invoice-swipe-bg cb-invoice-swipe-bg--move" aria-hidden="true">
                             <span><i data-lucide="calendar-plus"></i>Mover</span>
                         </div>
+                        {{end}}
                         <div data-swipe-content class="ui-row ui-row--invoice cb-invoice-row">
                             <span class="ui-row__status" aria-hidden="true"><i data-lucide="{{if and .CategoryIcon (ne .CategoryIcon "tag")}}{{.CategoryIcon}}{{else}}credit-card{{end}}"></i></span>
                             <button type="button" class="ui-row__main ui-row__main--button"

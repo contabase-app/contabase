@@ -45,6 +45,8 @@ var errRecurringAllIndividualOnly = errors.New("campo permitido apenas em edicao
 var errRecurringDeleteConflict = errors.New("exclusao recorrente bloqueada")
 var errTransferSameAccount = errors.New("conta de origem e conta de destino da transferência são iguais")
 var errTransferCreditCardAccount = errors.New("transferência envolvendo cartão de crédito")
+var errInvestmentAccountForbidden = errors.New("movimentação de conta de investimento não autorizada")
+var errInvestmentAccountGuard = errors.New("guarda de conta de investimento indisponível")
 
 func validateTransferAccounts(tipo, origemContaID, destinoContaID string) error {
 	if tipo != models.TransactionTypeTransfer {
@@ -193,64 +195,74 @@ type InvoiceOption struct {
 }
 
 type FormTransacaoData struct {
-	Accounts                []FormAccount
-	Contacts                []ContatoRow
-	Categories              []FormCategory
-	FaturaOptions           []InvoiceOption
-	IsBusiness              bool
-	CanCreateContact        bool
-	IsEdit                  bool
-	EditID                  string
-	TipoInicial             string
-	ValorPreenchido         string
-	DescricaoPreenchida     string
-	AnotacoesPreenchidas    string
-	AttachmentViewURL       string
-	AttachmentDownloadURL   string
-	DataPreenchida          string
-	StatusInicial           string
-	OrigemContaID           string
-	OrigemTipo              string
-	OrigemNome              string
-	OrigemIcon              string
-	OrigemColor             string
-	OrigemProviderMark      string
-	OrigemProviderLogoPath  string
-	CategoriaID             string
-	CategoriaNome           string
-	CategoriaIcon           string
-	CategoriaColor          string
-	CategoriaType           string
-	DestinoContaID          string
-	DestinoNome             string
-	DestinoIcon             string
-	DestinoColor            string
-	DestinoProviderMark     string
-	DestinoProviderLogoPath string
-	IsSeriesEdit            bool
-	IsInstallmentSeriesEdit bool
-	InstallmentNumber       int64
-	TotalInstallments       int64
-	FixoInicial             bool
-	RecorrenciaInicial      string
-	DueDatePreenchida       string
-	ContatoIDPreenchido     string
-	ReturnInvoiceID         string
-	ReturnContext           string
-	ManualInvoiceID         string
-	InvoiceAssignmentMode   string
-	TransactionUpdatedAt    int64
-	QuickMoveDestinationRef string
-	QuickMoveScope          string
-	AuditCreatedBy          string
-	AuditUpdatedAt          string
-	PaidAtDisplay           string
-	ScheduledPaymentDisplay string
-	CompetenciaDisplay      string
-	VencimentoDisplay       string
-	TodayCivil              string
-	PaymentTimezone         string
-	StatusHistory           []TransactionStatusEvent
+	Accounts                    []FormAccount
+	Contacts                    []ContatoRow
+	Categories                  []FormCategory
+	FaturaOptions               []InvoiceOption
+	IsBusiness                  bool
+	CanCreateContact            bool
+	IsEdit                      bool
+	EditID                      string
+	TipoInicial                 string
+	ValorPreenchido             string
+	DescricaoPreenchida         string
+	AnotacoesPreenchidas        string
+	AttachmentViewURL           string
+	AttachmentDownloadURL       string
+	DataPreenchida              string
+	StatusInicial               string
+	OrigemContaID               string
+	OrigemTipo                  string
+	OrigemNome                  string
+	OrigemIcon                  string
+	OrigemColor                 string
+	OrigemProviderMark          string
+	OrigemProviderLogoPath      string
+	CategoriaID                 string
+	CategoriaNome               string
+	CategoriaIcon               string
+	CategoriaColor              string
+	CategoriaType               string
+	DestinoContaID              string
+	DestinoNome                 string
+	DestinoIcon                 string
+	DestinoColor                string
+	DestinoProviderMark         string
+	DestinoProviderLogoPath     string
+	IsSeriesEdit                bool
+	IsInstallmentSeriesEdit     bool
+	InstallmentNumber           int64
+	TotalInstallments           int64
+	FixoInicial                 bool
+	RecorrenciaInicial          string
+	DueDatePreenchida           string
+	ContatoIDPreenchido         string
+	ReturnInvoiceID             string
+	ReturnContext               string
+	ManualInvoiceID             string
+	InvoiceAssignmentMode       string
+	TransactionUpdatedAt        int64
+	QuickMoveDestinationRef     string
+	QuickMoveScope              string
+	AuditCreatedBy              string
+	AuditUpdatedAt              string
+	PaidAtDisplay               string
+	ScheduledPaymentDisplay     string
+	CompetenciaDisplay          string
+	VencimentoDisplay           string
+	TodayCivil                  string
+	PaymentTimezone             string
+	StatusHistory               []TransactionStatusEvent
+	ReadOnly                    bool
+	CanSettleAction             bool
+	CanUploadAttachment         bool
+	CanViewAttachment           bool
+	PaymentType                 string
+	PaymentDescription          string
+	PaymentAmountDisplay        string
+	PaymentAccountID            string
+	PaymentAccountName          string
+	PaymentAccountChangeAllowed bool
 }
 
 func formTransactionTypeForDateLabel(formType string) string {
@@ -348,18 +360,75 @@ type TransactionHandler struct {
 	Templates        TemplateEngine
 	WorkspaceID      string
 	UserID           string
+	Role             string
 	CanCreateContact bool
 	testHooks        *recurringEditTestHooks
+}
+
+func (h *TransactionHandler) canUpdateTransactionsForPresentation() bool {
+	return rolePermissionForPresentationOnly(h.Role, "transactions:update")
+}
+
+func (h *TransactionHandler) canDeleteTransactionsForPresentation() bool {
+	return rolePermissionForPresentationOnly(h.Role, "transactions:delete")
+}
+
+func (h *TransactionHandler) canSettleTransactionsForPresentation() bool {
+	return rolePermissionForPresentationOnly(h.Role, models.PermissionTransactionsSettle)
+}
+
+func (h *TransactionHandler) canManageStatusForPresentation() bool {
+	return rolePermissionForPresentationOnly(h.Role, "invoices:status_update")
+}
+
+func (h *TransactionHandler) applyOperationalPresentationToRow(row *TransactionRow) {
+	if h == nil || row == nil {
+		return
+	}
+	canUpdate := h.canUpdateTransactionsForPresentation()
+	canDelete := h.canDeleteTransactionsForPresentation()
+	canSettle := h.canSettleTransactionsForPresentation()
+	canManageStatus := h.canManageStatusForPresentation()
+	row.HideEdit = !canUpdate
+	row.HideDelete = !canDelete
+	row.HideSelection = !(canUpdate || canDelete || canManageStatus)
+	if canManageStatus {
+		// ADMIN/MANAGER keep their legacy status actions for every type.
+		row.PaymentReadOnly = false
+		return
+	}
+	if row.PaymentStatus == models.PaymentStatusPaid {
+		row.PaymentReadOnly = true
+		if row.Type == models.TransactionTypeIncome {
+			row.PaymentTitle = "Recebido"
+		} else {
+			row.PaymentTitle = "Pago"
+		}
+		return
+	}
+	eligible := canSettle &&
+		(row.Type == models.TransactionTypeExpense || row.Type == models.TransactionTypeIncome) &&
+		operationalSettlementAccountType(row.AccountType) &&
+		!row.AccountArchived &&
+		!row.HasInvoiceLink &&
+		!row.HasDifferentDestination &&
+		!row.ProtectedMutation
+	row.PaymentReadOnly = !eligible
+	if row.PaymentReadOnly {
+		row.PaymentTitle = "Pendente"
+	}
 }
 
 // recurringEditTestHooks is deliberately private and nil in production. Tests
 // use per-handler hooks to coordinate real requests without global state.
 type recurringEditTestHooks struct {
-	afterPreflight     func(scope string)
-	beforeAllRuleWrite func(tx *sql.Tx) error
-	afterInvoiceMove   func(tx *sql.Tx) error
-	afterWriterBegin   func()
-	editNow            func() time.Time
+	afterPreflight                 func(scope string)
+	beforeAllRuleWrite             func(tx *sql.Tx) error
+	afterInvoiceMove               func(tx *sql.Tx) error
+	afterWriterBegin               func()
+	editNow                        func() time.Time
+	afterInvestmentAccountPrecheck func()
+	membershipLookupError          error
 }
 
 func (h *TransactionHandler) HandleNovaTransacao(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +592,16 @@ func (h *TransactionHandler) HandleSalvarTransacao(w http.ResponseWriter, r *htt
 	if tipo == "TRANSFER" {
 		paymentStatus = "paid"
 	}
+	guardedAccounts := []string{origemContaID}
+	if tipo == models.TransactionTypeTransfer {
+		guardedAccounts = append(guardedAccounts, destinoContaID)
+	}
+	if !h.guardInvestmentAccountMutation(w, guardedAccounts...) {
+		return
+	}
+	if h.testHooks != nil && h.testHooks.afterInvestmentAccountPrecheck != nil {
+		h.testHooks.afterInvestmentAccountPrecheck()
+	}
 
 	// Isolation: in Personal workspaces, we bypass commercial logic (due_date, contacts)
 	// and force all credit card expenses to be 'paid' to avoid hiding them.
@@ -612,6 +691,15 @@ func (h *TransactionHandler) HandleSalvarTransacao(w http.ResponseWriter, r *htt
 	perfStep(reqID, "SalvarTransacao", "insertTransaction", time.Since(tInsert))
 	perfDBDelta(reqID, "SalvarTransacao", "insertTransaction", dbB, dbA)
 	if err != nil {
+		if errors.Is(err, errInvestmentAccountForbidden) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, errInvestmentAccountGuard) {
+			log.Printf("investment account mutation guard failed: %v", err)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
 		if errors.Is(err, errInvoiceStateTransitionConflict) {
 			http.Error(w, "estado financeiro da fatura não permite este lançamento", http.StatusConflict)
 			return
@@ -646,7 +734,7 @@ func (h *TransactionHandler) HandleSalvarTransacao(w http.ResponseWriter, r *htt
 	}
 	keepNewUpload = true
 	if faturasIndexCurrentRequest(r) != nil {
-		renderer := FaturasHandler{DB: h.DB, Templates: h.Templates, WorkspaceID: h.WorkspaceID, UserID: h.UserID}
+		renderer := FaturasHandler{DB: h.DB, Templates: h.Templates, WorkspaceID: h.WorkspaceID, UserID: h.UserID, Role: h.Role}
 		if handled, err := renderer.renderFaturasIndexMutation(w, r, assignedInvoiceID, true); handled {
 			if err != nil {
 				http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -662,6 +750,7 @@ func (h *TransactionHandler) HandleSalvarTransacao(w http.ResponseWriter, r *htt
 
 	if assignedInvoiceID != "" {
 		invoiceData, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, assignedInvoiceID, "desc")
+		(FaturasHandler{WorkspaceID: h.WorkspaceID, UserID: h.UserID, Role: h.Role}).applyRoleToFaturaData(&invoiceData)
 		if err == nil {
 			invoiceData.OOB = true
 			for _, templateName := range []string{"invoice-summary", "invoice-transactions"} {
@@ -726,6 +815,9 @@ func (h *TransactionHandler) insertTransactionWithOptions(tipo string, amountCen
 		return "", fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
+	if err := h.guardInvestmentAccountMutationTx(tx, origemContaID, destinoContaID); err != nil {
+		return "", err
+	}
 
 	var accType string
 	if err := tx.QueryRow(`SELECT type FROM accounts WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`, origemContaID, h.WorkspaceID).Scan(&accType); err != nil {
@@ -2266,6 +2358,7 @@ func (h *TransactionHandler) faturaDataForCurrentRequest(r *http.Request, fallba
 		if err == nil {
 			data, buildErr := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, normalizeSortOrder(u.Query().Get("ordem"), "desc"))
 			if buildErr == nil {
+				(FaturasHandler{WorkspaceID: h.WorkspaceID, UserID: h.UserID, Role: h.Role}).applyRoleToFaturaData(&data)
 				data.ProfilePhotoURL = queryUserProfilePhotoURL(h.DB, h.UserID)
 				return data, true
 			}
@@ -2278,6 +2371,7 @@ func (h *TransactionHandler) faturaDataForCurrentRequest(r *http.Request, fallba
 	if err != nil {
 		return FaturaData{}, false
 	}
+	(FaturasHandler{WorkspaceID: h.WorkspaceID, UserID: h.UserID, Role: h.Role}).applyRoleToFaturaData(&data)
 	data.ProfilePhotoURL = queryUserProfilePhotoURL(h.DB, h.UserID)
 	return data, true
 }
@@ -2333,7 +2427,124 @@ func (h *TransactionHandler) renderLancamentosTableBodyFromRequest(w http.Respon
 	return err
 }
 
+type investmentAccountQueryer interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// canManageInvestmentsWith resolves the caller role from the same database
+// handle or transaction used for the write. ErrNoRows is a normal denial; any
+// other error is returned so callers can fail closed.
+func (h *TransactionHandler) canManageInvestmentsWith(q investmentAccountQueryer) (bool, error) {
+	if h == nil || q == nil || strings.TrimSpace(h.WorkspaceID) == "" {
+		return false, fmt.Errorf("investment account guard unavailable")
+	}
+	if strings.TrimSpace(h.UserID) == "" {
+		return false, nil
+	}
+	var role string
+	if err := q.QueryRow(`SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?`, h.WorkspaceID, h.UserID).Scan(&role); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	member := models.WorkspaceMember{Role: role}
+	return models.HasPermission(&member, models.PermissionInvestmentsWrite), nil
+}
+
+func (h *TransactionHandler) accountsIncludeInvestmentWith(q investmentAccountQueryer, ids ...string) (bool, error) {
+	if h == nil || q == nil || strings.TrimSpace(h.WorkspaceID) == "" {
+		return false, fmt.Errorf("investment account guard unavailable")
+	}
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return false, nil
+	}
+	args := make([]interface{}, 0, 1+len(unique))
+	args = append(args, h.WorkspaceID)
+	for _, id := range unique {
+		args = append(args, id)
+	}
+	var count int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM accounts WHERE workspace_id = ? AND type = 'INVESTMENT' AND id IN (`+sqlPlaceholders(len(unique))+`)`, args...).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (h *TransactionHandler) canManageInvestments() bool {
+	if h == nil || h.DB == nil {
+		return false
+	}
+	allowed, err := h.canManageInvestmentsWith(h.DB)
+	return err == nil && allowed
+}
+
+func (h *TransactionHandler) accountsIncludeInvestment(ids ...string) (bool, error) {
+	if h == nil || h.DB == nil {
+		return false, fmt.Errorf("investment account guard unavailable")
+	}
+	return h.accountsIncludeInvestmentWith(h.DB, ids...)
+}
+
+// guardInvestmentAccountMutationTx revalidates role and account types inside
+// the caller's write transaction, closing the TOCTOU window between the early
+// HTTP precheck and the actual mutation.
+func (h *TransactionHandler) guardInvestmentAccountMutationTx(tx *sql.Tx, ids ...string) error {
+	if tx == nil {
+		return fmt.Errorf("%w: nil transaction", errInvestmentAccountGuard)
+	}
+	includesInvestment, err := h.accountsIncludeInvestmentWith(tx, ids...)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvestmentAccountGuard, err)
+	}
+	if !includesInvestment {
+		return nil
+	}
+	allowed, err := h.canManageInvestmentsWith(tx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvestmentAccountGuard, err)
+	}
+	if !allowed {
+		return errInvestmentAccountForbidden
+	}
+	return nil
+}
+
+func (h *TransactionHandler) guardInvestmentAccountMutation(w http.ResponseWriter, ids ...string) bool {
+	includesInvestment, err := h.accountsIncludeInvestment(ids...)
+	if err != nil {
+		log.Printf("investment account mutation guard failed: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return false
+	}
+	if !includesInvestment {
+		return true
+	}
+	allowed, err := h.canManageInvestmentsWith(h.DB)
+	if err != nil {
+		log.Printf("investment account mutation guard failed: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return false
+	}
+	if allowed {
+		return true
+	}
+	http.Error(w, "forbidden", http.StatusForbidden)
+	return false
+}
+
 func (h *TransactionHandler) queryFormAccounts() ([]FormAccount, error) {
+	canManageInvestments := h.canManageInvestments()
 	rows, err := h.DB.Query(`
 		SELECT a.id, a.name, a.type,
 			COALESCE(NULLIF(a.provider_slug, ''), 'custom'),
@@ -2360,6 +2571,9 @@ func (h *TransactionHandler) queryFormAccounts() ([]FormAccount, error) {
 		var currentBalance, closingDay, dueDay, creditLimit int64
 		if err := rows.Scan(&id, &name, &accType, &providerSlug, &color, &icon, &currentBalance, &closingDay, &dueDay, &creditLimit); err != nil {
 			return nil, err
+		}
+		if accType == models.AccountTypeInvestment && !canManageInvestments {
+			continue
 		}
 
 		accIcon := icon
@@ -3692,17 +3906,45 @@ type DashboardPayableItem struct {
 	StatusTone   string
 }
 
-func BuildDashboardData(db *sql.DB, userID, workspaceID string) DashboardData {
+type dashboardSnapshotOpener func(context.Context, *sql.DB) (*sql.Tx, error)
+
+func openDashboardReadSnapshot(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+}
+
+func BuildDashboardData(db *sql.DB, userID, workspaceID string) (DashboardData, error) {
 	return buildDashboardDataAt(db, userID, workspaceID, time.Now())
 }
 
-func buildDashboardDataAt(db *sql.DB, userID, workspaceID string, now time.Time) DashboardData {
-	now = appTime(now)
-	if err := autoCloseWorkspaceInvoices(db, workspaceID); err != nil {
-		log.Printf("auto close workspace invoices error: %v", err)
-	}
+func buildDashboardDataAt(db *sql.DB, userID, workspaceID string, now time.Time) (DashboardData, error) {
+	return buildDashboardDataAtWithSnapshotOpener(db, userID, workspaceID, now, openDashboardReadSnapshot)
+}
 
-	return buildDashboardDataReadAt(db, userID, workspaceID, now)
+func buildDashboardDataAtWithSnapshotOpener(db *sql.DB, userID, workspaceID string, now time.Time, open dashboardSnapshotOpener) (DashboardData, error) {
+	if db == nil {
+		return DashboardData{}, fmt.Errorf("dashboard: banco obrigatório")
+	}
+	if open == nil {
+		return DashboardData{}, fmt.Errorf("abrir snapshot de leitura do dashboard: operação indisponível")
+	}
+	now = appTime(now)
+	if err := prepareDashboardInvoices(db, workspaceID, now); err != nil {
+		log.Printf("prepare dashboard invoices error: %v", err)
+		return DashboardData{}, fmt.Errorf("preparar faturas do dashboard: %w", err)
+	}
+	ctx := context.Background()
+	tx, err := open(ctx, db)
+	if err != nil {
+		log.Printf("dashboard read snapshot unavailable: %v", err)
+		return DashboardData{}, fmt.Errorf("abrir snapshot de leitura do dashboard: %w", err)
+	}
+	if tx == nil {
+		return DashboardData{}, fmt.Errorf("abrir snapshot de leitura do dashboard: transação ausente")
+	}
+	defer tx.Rollback()
+	data := buildDashboardDataReadAt(tx, userID, workspaceID, now)
+	applyInvestmentDisplayPositions(ctx, tx, workspaceID, now, &data)
+	return data, nil
 }
 
 func buildDashboardDataReadAt(db reportQueryer, userID, workspaceID string, now time.Time) DashboardData {
@@ -5145,6 +5387,7 @@ type LancamentosData struct {
 	FilterAccounts            []FormAccount
 	FilterCategories          []FormCategory
 	PaymentAccounts           []PaymentAccountOption
+	HideBulk                  bool
 }
 
 type LancamentosFilters struct {
@@ -5198,6 +5441,16 @@ type TransactionRow struct {
 	DestinationProviderLogoPath string
 	PaymentAccountID            string
 	PaymentAccountChangeAllowed bool
+	HideEdit                    bool
+	HideDelete                  bool
+	HideSelection               bool
+	PaymentReadOnly             bool
+	AccountType                 string
+	AccountArchived             bool
+	HasInvoiceLink              bool
+	HasDifferentDestination     bool
+	EffectMode                  string
+	ProtectedMutation           bool
 	ContactName                 string
 	IsBusiness                  bool
 	Author                      string
@@ -5246,6 +5499,33 @@ func queryPaymentAccountOptions(db *sql.DB, workspaceID string) ([]PaymentAccoun
 	}
 	defer rows.Close()
 
+	var accounts []PaymentAccountOption
+	for rows.Next() {
+		var account PaymentAccountOption
+		if err := rows.Scan(&account.ID, &account.Name); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, account)
+	}
+	return accounts, rows.Err()
+}
+
+func queryPaymentAccountOptionsForRole(db *sql.DB, workspaceID, role string) ([]PaymentAccountOption, error) {
+	if rolePermissionForPresentationOnly(role, models.PermissionInvestmentsWrite) {
+		return queryPaymentAccountOptions(db, workspaceID)
+	}
+	rows, err := db.Query(`
+		SELECT id, name
+		FROM accounts
+		WHERE workspace_id = ?
+		  AND archived_at IS NULL
+		  AND type IN (?, ?, ?)
+		ORDER BY name ASC
+	`, workspaceID, models.AccountTypeChecking, models.AccountTypeSavings, models.AccountTypeWallet)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var accounts []PaymentAccountOption
 	for rows.Next() {
 		var account PaymentAccountOption
@@ -6627,7 +6907,7 @@ func (h *TransactionHandler) renderInvoiceMoveOOB(w http.ResponseWriter, r *http
 }
 
 func (h *TransactionHandler) renderInvoiceContextOOB(w http.ResponseWriter, r *http.Request, invoiceID string, closeSheet bool) error {
-	renderer := FaturasHandler{DB: h.DB, Templates: h.Templates, WorkspaceID: h.WorkspaceID, UserID: h.UserID}
+	renderer := FaturasHandler{DB: h.DB, Templates: h.Templates, WorkspaceID: h.WorkspaceID, UserID: h.UserID, Role: h.Role}
 	if handled, err := renderer.renderFaturasIndexMutation(w, r, invoiceID, closeSheet); handled {
 		return err
 	}
@@ -6635,6 +6915,7 @@ func (h *TransactionHandler) renderInvoiceContextOOB(w http.ResponseWriter, r *h
 	if err != nil {
 		return err
 	}
+	(FaturasHandler{WorkspaceID: h.WorkspaceID, UserID: h.UserID, Role: h.Role}).applyRoleToFaturaData(&invoiceData)
 	invoiceData.OOB = true
 	configureFaturaForIndexRequest(&invoiceData, r)
 
@@ -6690,10 +6971,17 @@ func (h *TransactionHandler) HandleDetalheTransacao(w http.ResponseWriter, r *ht
 	}
 	data.IsEdit = true
 	data.EditID = id
+	data.ReadOnly = !h.canUpdateTransactionsForPresentation()
 	data.TipoInicial = formTypeFromTransactionType(row.Type)
 	data.ValorPreenchido = "R$ " + row.AmountInput
 	data.DescricaoPreenchida = row.Description
 	data.StatusInicial = status
+	data.PaymentType = row.Type
+	data.PaymentDescription = row.Description
+	data.PaymentAmountDisplay = row.AmountDisplay
+	data.PaymentAccountID = row.PaymentAccountID
+	data.PaymentAccountName = row.AccountName
+	data.PaymentAccountChangeAllowed = row.PaymentAccountChangeAllowed
 
 	var accountID string
 	var destinationAccountID sql.NullString
@@ -6728,6 +7016,10 @@ func (h *TransactionHandler) HandleDetalheTransacao(w http.ResponseWriter, r *ht
 		if attachmentPath != "" {
 			data.AttachmentViewURL = "/transacoes/" + id + "/anexo"
 			data.AttachmentDownloadURL = "/transacoes/" + id + "/anexo?download=1"
+			data.CanViewAttachment = true
+			if data.ReadOnly && h.Role == models.RoleUser {
+				data.CanViewAttachment = CanUserReadTransactionAttachment(h.DB, h.WorkspaceID, id, h.UserID)
+			}
 		}
 		data.AuditCreatedBy = authorName
 		data.AuditUpdatedAt = formatDateTimeLabel(updatedAt)
@@ -6798,6 +7090,20 @@ func (h *TransactionHandler) HandleDetalheTransacao(w http.ResponseWriter, r *ht
 		}
 
 		data.StatusHistory = h.loadTransactionStatusHistory(id)
+	}
+
+	if data.ReadOnly {
+		data.CanSettleAction = row.IsPending && !row.PaymentReadOnly &&
+			(row.Type == models.TransactionTypeExpense || row.Type == models.TransactionTypeIncome) &&
+			row.PaymentAccountID != "" &&
+			rolePermissionForPresentationOnly(h.Role, models.PermissionTransactionsSettle)
+		if strings.TrimSpace(attachmentPath) == "" &&
+			rolePermissionForPresentationOnly(h.Role, models.PermissionTransactionsSettle) &&
+			rolePermissionForPresentationOnly(h.Role, "attachment:read") {
+			if eligible, eligibleErr := transactionOperationalEligibleForUser(h.DB, h.WorkspaceID, id); eligibleErr == nil && eligible {
+				data.CanUploadAttachment = true
+			}
+		}
 	}
 
 	var buf bytes.Buffer
@@ -7084,6 +7390,18 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 		destinoContaID = ""
 	}
 
+	guardedAccounts := []string{origemContaID, destinoContaID}
+	var existingAccountID, existingDestID string
+	if err := h.DB.QueryRow(`SELECT account_id, COALESCE(destination_account_id, '') FROM transactions WHERE id = ? AND workspace_id = ?`, id, h.WorkspaceID).Scan(&existingAccountID, &existingDestID); err == nil {
+		guardedAccounts = append(guardedAccounts, existingAccountID, existingDestID)
+	}
+	if !h.guardInvestmentAccountMutation(w, guardedAccounts...) {
+		return
+	}
+	if h.testHooks != nil && h.testHooks.afterInvestmentAccountPrecheck != nil {
+		h.testHooks.afterInvestmentAccountPrecheck()
+	}
+
 	// Cartão de crédito: força status "paid" antes de qualquer caminho de update.
 	if newStatus == "pending" && tipo == "EXPENSE" && origemContaID != "" {
 		var preCheckType string
@@ -7098,6 +7416,26 @@ func (h *TransactionHandler) HandleAtualizarTransacao(w http.ResponseWriter, r *
 		return
 	}
 	defer tx.Rollback()
+
+	persistedGuardedAccounts := []string{origemContaID, destinoContaID}
+	var txExistingAccountID, txExistingDestID string
+	existingErr := tx.QueryRow(`SELECT account_id, COALESCE(destination_account_id, '') FROM transactions WHERE id = ? AND workspace_id = ?`, id, h.WorkspaceID).Scan(&txExistingAccountID, &txExistingDestID)
+	if existingErr == nil {
+		persistedGuardedAccounts = append(persistedGuardedAccounts, txExistingAccountID, txExistingDestID)
+	} else if !errors.Is(existingErr, sql.ErrNoRows) {
+		log.Printf("investment account mutation guard failed: %v", existingErr)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if err := h.guardInvestmentAccountMutationTx(tx, persistedGuardedAccounts...); err != nil {
+		if errors.Is(err, errInvestmentAccountForbidden) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		log.Printf("investment account mutation guard failed: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 
 	// Guarda financeira central de TRANSFER: vale para todos os escopos de
 	// edição (single, future, all/4B-B2 e fluxos legados de série) antes de
@@ -11130,6 +11468,32 @@ func (h *TransactionHandler) HandleTogglePagamento(w http.ResponseWriter, r *htt
 		h.testHooks.afterWriterBegin()
 	}
 
+	member, membershipErr := currentWorkspaceMember(tx, h.WorkspaceID, h.UserID)
+	if membershipErr == nil && h.testHooks != nil && h.testHooks.membershipLookupError != nil {
+		membershipErr = h.testHooks.membershipLookupError
+	}
+	if membershipErr != nil {
+		if errors.Is(membershipErr, errWorkspaceMembershipDenied) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if h.respondTogglePagamentoPreCommitError(w, r, membershipErr) {
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	canManageStatus := models.HasPermission(&member, "invoices:status_update")
+	canSettle := models.HasPermission(&member, models.PermissionTransactionsSettle)
+	if !canManageStatus && !canSettle {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if paymentAction != "paid" && !canManageStatus {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
 	var trType, paymentStatus string
 	var amount int64
 	var accountID string
@@ -11139,13 +11503,14 @@ func (h *TransactionHandler) HandleTogglePagamento(w http.ResponseWriter, r *htt
 	var currentPaidAt sql.NullInt64
 	var invoiceID sql.NullString
 	var recurringRuleID sql.NullString
+	var accountArchived sql.NullInt64
 
 	err = tx.QueryRow(`
-		SELECT t.type, t.amount, t.account_id, t.destination_account_id, t.status, t.date, a.type, t.paid_at, t.invoice_id, t.recurring_rule_id
+		SELECT t.type, t.amount, t.account_id, t.destination_account_id, t.status, t.date, a.type, t.paid_at, t.invoice_id, t.recurring_rule_id, a.archived_at
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id AND a.workspace_id = t.workspace_id
 		WHERE t.id = ? AND t.workspace_id = ?
-	`, id, h.WorkspaceID).Scan(&trType, &amount, &accountID, &destAccountID, &paymentStatus, &txDate, &accType, &currentPaidAt, &invoiceID, &recurringRuleID)
+	`, id, h.WorkspaceID).Scan(&trType, &amount, &accountID, &destAccountID, &paymentStatus, &txDate, &accType, &currentPaidAt, &invoiceID, &recurringRuleID, &accountArchived)
 	if err != nil {
 		if h.respondTogglePagamentoPreCommitError(w, r, err) {
 			return
@@ -11213,34 +11578,88 @@ func (h *TransactionHandler) HandleTogglePagamento(w http.ResponseWriter, r *htt
 	if accType == models.AccountTypeCreditCard && newStatus == models.PaymentStatusPending {
 		newStatus = models.PaymentStatusPaid
 	}
+	if !canManageStatus {
+		if paymentAction != "paid" || newStatus != models.PaymentStatusPaid {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if trType != models.TransactionTypeExpense && trType != models.TransactionTypeIncome {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if accountArchived.Valid {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if !operationalSettlementAccountType(accType) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if invoiceID.Valid && strings.TrimSpace(invoiceID.String) != "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if destAccountID.Valid && strings.TrimSpace(destAccountID.String) != "" && destAccountID.String != accountID {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+	}
+
+	// P3-02: revalidate every account touched by the payment transition inside
+	// the write transaction, including the persisted origin, destination and
+	// payload-selected payment account. The guard uses the persisted account
+	// type and the current membership role, independent of feature flags.
+	guardedAccounts := []string{accountID}
+	if destAccountID.Valid {
+		guardedAccounts = append(guardedAccounts, destAccountID.String)
+	}
+	if strings.TrimSpace(requestedPaymentAccountID) != "" {
+		guardedAccounts = append(guardedAccounts, requestedPaymentAccountID)
+	}
+	if err := h.guardInvestmentAccountMutationTx(tx, guardedAccounts...); err != nil {
+		if errors.Is(err, errInvestmentAccountForbidden) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, errInvestmentAccountGuard) {
+			log.Printf("investment account mutation guard failed: %v", err)
+			if h.respondTogglePagamentoPreCommitError(w, r, err) {
+				return
+			}
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
+		if h.respondTogglePagamentoPreCommitError(w, r, err) {
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	if destAccountID.Valid {
+		destID := strings.TrimSpace(destAccountID.String)
+		if destID != "" && destID != accountID {
+			var destinationType string
+			if err := tx.QueryRow(`SELECT type FROM accounts WHERE id = ? AND workspace_id = ?`, destID, h.WorkspaceID).Scan(&destinationType); err != nil {
+				if h.respondTogglePagamentoPreCommitError(w, r, err) {
+					return
+				}
+				http.Error(w, "conta de destino inválida", http.StatusBadRequest)
+				return
+			}
+		}
+	}
+
 	if requestedPaymentAccountID != "" && requestedPaymentAccountID != accountID &&
 		!paymentAccountChangeAllowed(trType, accType, accountID, invoiceID, destAccountID, recurringRuleID.Valid) {
 		http.Error(w, "esta conta não pode ser trocada durante a confirmação de pagamento", http.StatusUnprocessableEntity)
 		return
 	}
 
-	// State-setting actions are idempotent. In particular, a repeated
-	// payment_action=paid must not reverse balance, rewrite the account or add a
-	// duplicate history entry. Missing payment_action defaults to paid; only an
-	// explicit payment_action=pending can undo a payment.
-	if paymentStatus == newStatus {
-		if err := tx.Commit(); err != nil {
-			respondTogglePagamentoCommitError(w, r, err)
-			return
-		}
-		h.respondTogglePagamentoCommitted(w, r, id)
-		return
-	}
-
 	nextAccountID := accountID
 	nextAccountType := accType
+	targetAccountValidated := false
 	if requestedPaymentAccountID != "" && requestedPaymentAccountID != accountID {
-		canChangeAccount := paymentStatus != models.PaymentStatusPaid && newStatus == models.PaymentStatusPaid &&
-			paymentAccountChangeAllowed(trType, accType, accountID, invoiceID, destAccountID, recurringRuleID.Valid)
-		if !canChangeAccount {
-			http.Error(w, "esta conta não pode ser trocada durante a confirmação de pagamento", http.StatusUnprocessableEntity)
-			return
-		}
 		if err := tx.QueryRow(`
 			SELECT type
 			FROM accounts
@@ -11250,6 +11669,34 @@ func (h *TransactionHandler) HandleTogglePagamento(w http.ResponseWriter, r *htt
 				return
 			}
 			http.Error(w, "conta de pagamento não encontrada", http.StatusBadRequest)
+			return
+		}
+		if !canManageStatus && !operationalSettlementAccountType(nextAccountType) {
+			http.Error(w, "conta de pagamento não autorizada", http.StatusUnprocessableEntity)
+			return
+		}
+		targetAccountValidated = true
+	}
+
+	// State-setting actions are idempotent. In particular, a repeated
+	// payment_action=paid must not reverse balance, rewrite the account or add a
+	// duplicate history entry. Missing payment_action defaults to paid; only an
+	// explicit payment_action=pending can undo a payment. All authorization and
+	// account checks above run before this early success path.
+	if paymentStatus == newStatus {
+		if err := tx.Commit(); err != nil {
+			respondTogglePagamentoCommitError(w, r, err)
+			return
+		}
+		h.respondTogglePagamentoCommitted(w, r, id)
+		return
+	}
+
+	if requestedPaymentAccountID != "" && requestedPaymentAccountID != accountID {
+		canChangeAccount := paymentStatus != models.PaymentStatusPaid && newStatus == models.PaymentStatusPaid &&
+			paymentAccountChangeAllowed(trType, accType, accountID, invoiceID, destAccountID, recurringRuleID.Valid)
+		if !canChangeAccount || !targetAccountValidated {
+			http.Error(w, "esta conta não pode ser trocada durante a confirmação de pagamento", http.StatusUnprocessableEntity)
 			return
 		}
 		nextAccountID = requestedPaymentAccountID
@@ -12073,7 +12520,18 @@ func (h *TransactionHandler) fetchTransactionRow(id string) (TransactionRow, err
 			COALESCE(NULLIF(a.provider_slug, ''), 'custom') AS account_provider_slug,
 			a.color AS account_color,
 			COALESCE(NULLIF(destination_account.provider_slug, ''), 'custom') AS destination_account_provider_slug,
-			COALESCE(destination_account.color, '') AS destination_account_color
+			COALESCE(destination_account.color, '') AS destination_account_color,
+			COALESCE(t.invoice_override_id, '') AS invoice_override_id,
+			COALESCE(t.effect_mode, 'STANDARD') AS effect_mode,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM invoice_payments ip
+				WHERE ip.workspace_id = t.workspace_id AND (ip.transaction_id = t.id OR ip.reversal_transaction_id = t.id)
+			) THEN 1 ELSE 0 END AS invoice_payment_protected,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM investment_cancellations ic
+				WHERE ic.workspace_id = t.workspace_id AND (ic.original_transaction_id = t.id OR ic.compensation_transaction_id = t.id)
+			) THEN 1 ELSE 0 END AS cancellation_protected,
+			CASE WHEN a.archived_at IS NOT NULL THEN 1 ELSE 0 END AS account_archived
 		FROM transactions t
 		LEFT JOIN categories c ON c.id = t.category_id AND c.workspace_id = t.workspace_id
 		LEFT JOIN contacts ct ON ct.id = t.contact_id AND ct.workspace_id = t.workspace_id
@@ -12092,7 +12550,9 @@ func (h *TransactionHandler) fetchTransactionRow(id string) (TransactionRow, err
 	if len(list) == 0 {
 		return TransactionRow{}, fmt.Errorf("not found")
 	}
-	return list[0], nil
+	row := list[0]
+	h.applyOperationalPresentationToRow(&row)
+	return row, nil
 }
 
 var errLancamentosFinancialProjectionUnavailable = errors.New("lancamentos financial projection unavailable")
@@ -12145,7 +12605,7 @@ func (h *TransactionHandler) buildLancamentosData(accountFilter string, mes, ano
 	data.HasActiveFilters = filters.hasActiveSelections(accountFilter)
 	data.FilterAccounts, _ = h.queryFilterAccounts()
 	data.FilterCategories, _ = h.queryFormCategories()
-	data.PaymentAccounts, _ = queryPaymentAccountOptions(h.DB, h.WorkspaceID)
+	data.PaymentAccounts, _ = queryPaymentAccountOptionsForRole(h.DB, h.WorkspaceID, h.Role)
 	data.ClearFiltersURL = fmt.Sprintf("/lancamentos?mes=%d&ano=%d", mes, ano)
 	if sortOrder == "desc" {
 		data.ClearFiltersURL += "&ordem=desc"
@@ -12248,7 +12708,18 @@ func (h *TransactionHandler) buildLancamentosData(accountFilter string, mes, ano
 			COALESCE(NULLIF(a.provider_slug, ''), 'custom') AS account_provider_slug,
 			a.color AS account_color,
 			COALESCE(NULLIF(destination_account.provider_slug, ''), 'custom') AS destination_account_provider_slug,
-			COALESCE(destination_account.color, '') AS destination_account_color
+			COALESCE(destination_account.color, '') AS destination_account_color,
+			COALESCE(t.invoice_override_id, '') AS invoice_override_id,
+			COALESCE(t.effect_mode, 'STANDARD') AS effect_mode,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM invoice_payments ip
+				WHERE ip.workspace_id = t.workspace_id AND (ip.transaction_id = t.id OR ip.reversal_transaction_id = t.id)
+			) THEN 1 ELSE 0 END AS invoice_payment_protected,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM investment_cancellations ic
+				WHERE ic.workspace_id = t.workspace_id AND (ic.original_transaction_id = t.id OR ic.compensation_transaction_id = t.id)
+			) THEN 1 ELSE 0 END AS cancellation_protected,
+			CASE WHEN a.archived_at IS NOT NULL THEN 1 ELSE 0 END AS account_archived
 		FROM transactions t
 		LEFT JOIN categories c ON c.id = t.category_id AND c.workspace_id = t.workspace_id
 		LEFT JOIN contacts ct ON ct.id = t.contact_id AND ct.workspace_id = t.workspace_id
@@ -12270,6 +12741,13 @@ func (h *TransactionHandler) buildLancamentosData(accountFilter string, mes, ano
 	data.Transactions = scanLancamentosRowsWithWorkspace(rows, data.IsBusiness)
 	if err := rows.Err(); err != nil {
 		return data, fmt.Errorf("transaction rows: %w", err)
+	}
+	canUpdatePresentation := h.canUpdateTransactionsForPresentation()
+	canDeletePresentation := h.canDeleteTransactionsForPresentation()
+	canManageStatusPresentation := h.canManageStatusForPresentation()
+	data.HideBulk = !(canUpdatePresentation || canDeletePresentation || canManageStatusPresentation)
+	for i := range data.Transactions {
+		h.applyOperationalPresentationToRow(&data.Transactions[i])
 	}
 	sortTransactionRows(data.Transactions, sortOrder)
 
@@ -13229,15 +13707,27 @@ func scanLancamentosRowsWithWorkspace(rows *sql.Rows, isBusiness bool) []Transac
 		var invoiceID, destinationAccountID sql.NullString
 		var hasRecurringRule int64
 		var accountProviderSlug, destinationProviderSlug string
+		var invoiceOverrideID, effectMode string
+		var invoicePaymentProtected, cancellationProtected, accountArchived int
 
 		if err := rows.Scan(&row.ID, &trType, &amount, &dateUnix, &dueDate, &row.CreatedAt, &row.Description, &row.PaymentStatus,
 			&catName, &catIcon, &catColor,
 			&row.InstallmentNumber, &row.TotalInstallments,
 			&row.AccountName, &row.ContactName, &row.Author, &hasDueDate, &isSeries, &paidAt, &scheduledPaymentAt,
 			&row.PaymentAccountID, &accountType, &invoiceID, &destinationAccountID, &row.DestinationAccountName, &hasRecurringRule,
-			&accountProviderSlug, &row.AccountColor, &destinationProviderSlug, &row.DestinationAccountColor); err != nil {
+			&accountProviderSlug, &row.AccountColor, &destinationProviderSlug, &row.DestinationAccountColor,
+			&invoiceOverrideID, &effectMode, &invoicePaymentProtected, &cancellationProtected, &accountArchived); err != nil {
 			continue
 		}
+		row.AccountType = accountType
+		row.AccountArchived = accountArchived == 1
+		row.EffectMode = effectMode
+		row.HasInvoiceLink = (invoiceID.Valid && strings.TrimSpace(invoiceID.String) != "") || strings.TrimSpace(invoiceOverrideID) != ""
+		row.HasDifferentDestination = destinationAccountID.Valid && strings.TrimSpace(destinationAccountID.String) != "" && destinationAccountID.String != row.PaymentAccountID
+		normalizedEffect := strings.ToUpper(strings.TrimSpace(effectMode))
+		row.ProtectedMutation = (normalizedEffect != "" && normalizedEffect != "STANDARD") ||
+			strings.HasPrefix(row.ID, services.InvestmentPurchaseTransferPrefix) ||
+			invoicePaymentProtected == 1 || cancellationProtected == 1
 		row.ProviderMark = accountProviderMark(accountProviderSlug, row.AccountName)
 		row.ProviderLogoPath = accountProviderLogoPathForAccount(accountProviderSlug, row.AccountName)
 		if row.DestinationAccountName != "" {

@@ -7,6 +7,7 @@
         <div><dt>Investimentos</dt><dd data-sensitive>{{if eq .Coverage "INTEGRAL"}}Investimentos conferidos{{else}}Revisão necessária{{end}}{{if .CoverageDate}}<p>Confirmação de {{.CoverageDate}}</p>{{end}}</dd></div>
         <div><dt>Preferência</dt><dd>{{if eq .Preference "FINANCIAL"}}Saldo registrado na conta{{else}}Valor atualizado dos investimentos (padrão){{end}}<p>{{if .CoverageReason}}{{.CoverageReason}}{{else}}Sem pendências.{{end}}</p></dd></div>
     </dl>
+    {{if .CanWrite}}
     <form method="post" action="/investimentos/{{.InvestmentID}}/fonte" hx-post="/investimentos/{{.InvestmentID}}/fonte" hx-swap="none" data-investment-operation class="investment-inline-form space-y-3">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <label class="ui-label" for="investment-source-select">Valor exibido no Dashboard</label>
@@ -37,6 +38,9 @@
     </form>
     {{else}}
     <p class="investment-note" role="status">A conferência está indisponível enquanto houver pendências: {{.CoverageReason}}</p>
+    {{end}}
+    {{else}}
+    <p class="investment-note" role="status">Avaliação da conta em modo somente leitura para o seu perfil.</p>
     {{end}}
 </details>
 {{end}}

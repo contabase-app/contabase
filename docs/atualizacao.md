@@ -47,7 +47,7 @@ Ele não se aplica a instalações Source Bootstrap.
 - **Dispatcher Beta 7:** no modo Docker, executa o updater presente no checkout e repassa a versão explícita em `CONTABASE_VERSION`. Com uma versão explícita, seleciona `pinned`; não autentica completamente o bundle antes de executar o helper. Esse é o contrato legado da transição para a Beta 8.
 - A validação da origem e da identidade da tag feita **dentro do helper já iniciado** não equivale à autenticação do bundle antes da execução. A chamada direta do helper também não oferece as garantias do dispatcher Beta 8.
 
-A Beta 11 mantém o mesmo dispatcher autenticado introduzido na Beta 8. Como o comentário do dispatcher afirma, uma versão explícita precisa estar disponível no canal ou no catálogo `releases-v1.json`; sem essa confirmação, `sudo contabase-update v1.0.0-beta.11` falha fechado, sem alterar a instalação.
+A Beta 12 mantém o mesmo dispatcher autenticado introduzido na Beta 8. Como o comentário do dispatcher afirma, uma versão explícita precisa estar disponível no canal ou no catálogo `releases-v1.json`; sem essa confirmação, `sudo contabase-update v1.0.0-beta.12` falha fechado, sem alterar a instalação.
 
 O checkout da tag Beta 8 troca os scripts locais, mas não substitui por si só o comando instalado em `/usr/local/bin/contabase-update`. O dispatcher Beta 8 é reinstalado ao final de uma atualização concluída com sucesso.
 
@@ -389,6 +389,32 @@ A atualização não deve:
 - reativar uma conta legada com senha pública.
 
 Se precisar restaurar backup, faça isso manualmente e com cuidado.
+
+## Compatibilidade de backups entre versoes
+
+Atualizar uma instalacao existente e importar um arquivo de backup sao operacoes distintas:
+
+- a atualizacao abre o banco existente no startup, cria o backup pre-migration e aplica as migrations pendentes;
+- a importacao administrativa valida o arquivo recebido, cria um backup pre-restore, substitui o banco e reabre o runtime;
+- o restore pelo setup segue o mesmo contrato de compatibilidade de arquivo da importacao administrativa;
+- o rollback de banco exige restore explicito do backup pre-migration/pre-restore e descarta gravacoes posteriores ao backup.
+
+Todo backup valido produzido por uma versao suportada deve continuar restauravel nas versoes posteriores enquanto houver caminho de migrations suportado. A aceitacao depende de formato reconhecido, manifesto v1 (quando presente), schema, migrations, integridade, foreign keys e estrutura minima, nunca de um numero fixo de beta. Schema ou formato futuro e rejeitado.
+
+Exportacoes `.db` do painel nao possuem manifesto e podem ser restauradas com a confirmacao explicita de backup sem manifesto; se um `.manifest.json` v1 for fornecido, SHA-256, tamanho e schema sao validados e renomear o `.db` nao invalida o manifesto. Anexos e uploads nao fazem parte do `.db` do painel: use o backup operacional para recuperacao completa.
+
+Cada nova versao deve preservar os fixtures historicos sinteticos e adicionar a propria cobertura a matriz cumulativa. O `Release Preflight` publico e a validacao privada no Gitea executam o gate de compatibilidade; fixture ausente, checksum divergente, teste obrigatorio ignorado ou falha de importacao/upgrade bloqueiam a publicacao.
+
+## Beta 12: consistência entre usuários e operação segura
+
+A atualização para `v1.0.0-beta.12` não aplica migration nova. O schema permanece 84 e os dados são preservados.
+
+- De `v1.0.0-beta.11` (schema 84): nenhuma etapa de banco.
+- De `v1.0.0-beta.8`, `v1.0.0-beta.9` ou `v1.0.0-beta.10` (schema 83): a migration 84 existente é aplicada uma única vez na primeira inicialização, com backup pré-migration verificável.
+- O Dashboard, os indicadores patrimoniais e os Investimentos passam a usar a mesma resolução consolidada para ADMIN, MANAGER e USER do mesmo workspace; fórmulas, saldos e regras financeiras não foram alterados.
+- O papel USER recebe acesso somente leitura ao módulo de Investimentos e permissão operacional para confirmar pagamentos e recebimentos elegíveis e operar faturas conforme os controles do workspace; edição, exclusão, reversão, agendamento, operações em lote, movimentação de investimentos e administração permanecem bloqueados.
+- O pagamento parcial pelo USER exige contexto seguro e coordenação entre abas (Web Locks); em origens HTTP não seguras a ação é bloqueada com segurança.
+- O backup administrativo continua restaurando apenas o banco SQLite; uploads e comprovantes físicos devem ser preservados separadamente. Faça backup antes de atualizar e teste o restore.
 
 ## Beta 11: patrimônio de investimentos e schema 84
 

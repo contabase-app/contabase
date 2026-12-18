@@ -186,7 +186,10 @@ func TestObligationWindowLoaderReconciliation(t *testing.T) {
 	if position.Obligations != got.Amount || position.ObligationsDue30 != got.Due30 || position.ObligationsDue60 != got.Due60 || !position.ObligationsScheduleAvailable {
 		t.Fatalf("service did not expose schedule: %+v", position)
 	}
-	dashboard := BuildDashboardData(db, base.user, base.ws)
+	dashboard, err := BuildDashboardData(db, base.user, base.ws)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if moneyDisplayToCentsForTest(t, dashboard.Balance.Obligations30) != 4100 || moneyDisplayToCentsForTest(t, dashboard.Balance.Obligations60) != 8600 {
 		t.Fatal("dashboard period values diverged")
 	}

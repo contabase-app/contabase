@@ -319,11 +319,12 @@
 
     {{template "lancamentos-invoices" .}}
 
-    <div id="transactions-list" class="group" data-bulk-select>
+    <div id="transactions-list" class="group"{{if not .HideBulk}} data-bulk-select{{end}}>
         {{if .Transactions}}
             <section class="ui-panel ui-list-panel" aria-label="Lançamentos do período">
                 <div class="ui-list-panel__head lancamentos-list-head">
                     <span class="lancamentos-list-head__label">Ordenado por vencimento</span>
+                    {{if not .HideBulk}}
                     <div class="lancamentos-list-head__actions">
                         <label class="bulk-mode-label">
                             <input type="checkbox" class="lancamentos-bulk-check" data-bulk-toggle-all>
@@ -332,13 +333,22 @@
                         <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm lancamentos-bulk-toggle" data-bulk-toggle-mode>Selecionar</button>
                         <span class="lancamentos-bulk-count" data-bulk-count aria-live="polite"></span>
                     </div>
+                    {{end}}
                 </div>
                 {{template "lancamentos-table-body" .}}
+                {{if not .HideBulk}}
                 <aside class="cb-v2-swipe-hint">
                     <i data-lucide="help-circle" class="cb-v2-swipe-hint-icon" aria-hidden="true"></i>
                     <span><strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar ou desfazer o pagamento/recebimento. Arraste para a Direita (&rarr;) para excluir (séries permitem escolher o escopo).</span>
                 </aside>
+                {{else}}
+                <aside class="cb-v2-swipe-hint">
+                    <i data-lucide="help-circle" class="cb-v2-swipe-hint-icon" aria-hidden="true"></i>
+                    <span><strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar o pagamento/recebimento de lançamentos elegíveis.</span>
+                </aside>
+                {{end}}
             </section>
+            {{if not .HideBulk}}
             <div class="bulk-action-bar" data-bulk-bar>
                 <div class="bulk-action-bar__row">
                     <span class="bulk-action-count">
@@ -399,13 +409,14 @@
                     </div>
                 </div>
             </div>
+            {{end}}
         {{else}}
             {{template "lancamentos-table-body" .}}
         {{end}}
     </div>
 </div>
 <script src="{{assetPath "/assets/js/filter-chips.js"}}"></script>
-<script src="{{assetPath "/assets/js/bulk-select.js"}}"></script>
+{{if not .HideBulk}}<script src="{{assetPath "/assets/js/bulk-select.js"}}"></script>{{end}}
 {{end}}
 
 {{define "lancamentos-table-body"}}
@@ -469,7 +480,7 @@
 
 {{define "lancamento-row"}}
 <article id="tx-{{.ID}}" class="tx-row{{if .IsScheduled}} scheduled{{else if .IsOverdue}} overdue{{else if .IsPending}} pending{{end}}"
-    data-tx-id="{{.ID}}"
+    {{if not .HideDelete}}data-tx-id="{{.ID}}"{{end}}
     data-payment-id="{{.ID}}"
     data-payment-context="lancamentos"
     data-payment-post-url="/transacoes/{{.ID}}/status-pagamento"
@@ -483,20 +494,27 @@
     data-payment-account-change-allowed="{{if .PaymentAccountChangeAllowed}}true{{else}}false{{end}}"
     {{- if .ScheduledPaymentAtDisplay}} data-payment-scheduled-at="{{.ScheduledPaymentAtDisplay}}"{{end}}
     {{- if .IsSeries}} data-is-series="true"{{end}}
-    data-swipe-row="true"
+    {{if or (not .HideDelete) (not .PaymentReadOnly)}}data-swipe-row="true"{{end}}
     {{if eq .PaymentStatus "paid"}}
+    {{if not .PaymentReadOnly}}
     data-swipe-right-url="/transacoes/{{.ID}}/status-pagamento"
     data-swipe-right-method="POST"
     data-swipe-right-target="#tx-{{.ID}}"
     data-swipe-right-swap="outerHTML"
     data-swipe-right-confirm="{{.PaymentConfirm}}"
+    {{end}}
     {{else}}
-    data-swipe-right-payment-confirm="true"
+    {{if not .PaymentReadOnly}}data-swipe-right-payment-confirm="true"{{end}}
     {{end}}>
-    <div data-swipe-bg-left class="lancamentos-swipe-bg is-delete"><i data-lucide="trash-2" class="swipe-icon" aria-hidden="true"></i></div>
-    <div data-swipe-bg-right class="lancamentos-swipe-bg {{if or .IsOverdue .IsPending}}is-pay{{else}}is-reverse{{end}}"><i data-lucide="{{if or .IsOverdue .IsPending}}check-circle-2{{else}}clock{{end}}" class="swipe-icon" aria-hidden="true"></i></div>
+    {{if not .HideDelete}}<div data-swipe-bg-left class="lancamentos-swipe-bg is-delete"><i data-lucide="trash-2" class="swipe-icon" aria-hidden="true"></i></div>{{end}}
+    {{if not .PaymentReadOnly}}<div data-swipe-bg-right class="lancamentos-swipe-bg {{if or .IsOverdue .IsPending}}is-pay{{else}}is-reverse{{end}}"><i data-lucide="{{if or .IsOverdue .IsPending}}check-circle-2{{else}}clock{{end}}" class="swipe-icon" aria-hidden="true"></i></div>{{end}}
     <div data-swipe-content class="ui-row ui-row--transaction">
-        <input type="checkbox" class="bulk-checkbox lancamentos-row-check" data-tx-checkbox data-ignore-select value="{{.ID}}" aria-label="Selecionar {{.Description}}">
+        {{if not .HideSelection}}<input type="checkbox" class="bulk-checkbox lancamentos-row-check" data-tx-checkbox data-ignore-select value="{{.ID}}" aria-label="Selecionar {{.Description}}">{{end}}
+        {{if .PaymentReadOnly}}
+        <span class="tx-status tx-status-{{.PaymentTone}} ui-row__status" title="{{.PaymentTitle}} — {{.Description}}" aria-label="{{.PaymentTitle}} — {{.Description}}">
+            <i data-lucide="{{.PaymentIcon}}" aria-hidden="true"></i>
+        </span>
+        {{else}}
         <button type="button" data-ignore-select data-stop-propagation
             {{if eq .PaymentStatus "paid"}}
             hx-post="/transacoes/{{.ID}}/status-pagamento"
@@ -508,8 +526,9 @@
             class="tx-status tx-status-{{.PaymentTone}} ui-row__status" title="{{.PaymentTitle}} — {{.Description}}" aria-label="{{.PaymentTitle}} — {{.Description}}">
             <i data-lucide="{{.PaymentIcon}}" aria-hidden="true"></i>
         </button>
+        {{end}}
         <button type="button" data-ignore-select class="tx-edit-trigger ui-row__main ui-row__main--button" hx-get="/transacoes/{{.ID}}" hx-target="#bottom-sheet-container" hx-swap="innerHTML" hx-push-url="false">
-            <span class="sr-only">Editar lançamento: </span>
+            <span class="sr-only">{{if .HideEdit}}Ver detalhes: {{else}}Editar lançamento: {{end}}</span>
             <span class="ui-row__title" title="{{.Description}}">{{.Description}}</span>
             <span class="ui-row__meta">
                 {{if eq .Type "TRANSFER"}}
@@ -570,17 +589,21 @@
             <span class="lancamentos-row-date">{{.DateLabel}}</span>
         </span>
         <span class="tx-desktop-actions">
+            {{if not .HideEdit}}
             <button type="button" data-ignore-select class="ui-row__action" hx-get="/transacoes/{{.ID}}" hx-target="#bottom-sheet-container" hx-swap="innerHTML" hx-push-url="false" aria-label="Editar {{.Description}}" data-tooltip-hover data-tooltip-text="Editar lançamento">
                 <i data-lucide="pencil" aria-hidden="true"></i>
             </button>
+            {{end}}
             {{if .CanGenerateReceipt}}
             <a href="/transacoes/{{.ID}}/recibo" target="_blank" rel="noopener" class="ui-row__action" aria-label="Recibo de {{.Description}}" data-tooltip-hover data-tooltip-text="Abrir recibo">
                 <i data-lucide="receipt" aria-hidden="true"></i>
             </a>
             {{end}}
+            {{if not .HideDelete}}
             <button type="button" data-ignore-select class="ui-row__action lancamentos-action-danger" data-row-delete="{{.ID}}"{{if .IsSeries}} data-row-is-series="true"{{end}} aria-label="Excluir {{.Description}}" data-tooltip-hover data-tooltip-text="Excluir lançamento">
                 <i data-lucide="trash-2" aria-hidden="true"></i>
             </button>
+            {{end}}
         </span>
     </div>
 </article>

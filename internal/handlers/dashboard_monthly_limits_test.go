@@ -26,7 +26,13 @@ func TestDashboardMonthlyCashSummaryAndCompetenceLimits(t *testing.T) {
 		t.Fatalf("monthly expense = %d, want 27000", expense)
 	}
 
-	dashboard := BuildDashboardData(db, "user-dashboard-monthly", "ws-dashboard-monthly")
+	dashboard, err := BuildDashboardData(db, "user-dashboard-monthly", "ws-dashboard-monthly")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	assertMoneyDisplay(t, "ResumoEntradas", dashboard.ResumoEntradas, "120", ",00")
 	assertMoneyDisplay(t, "ResumoSaidas", dashboard.ResumoSaidas, "270", ",00")
 	assertMoneyDisplay(t, "ResumoSaldo", dashboard.ResumoSaldo, "-150", ",00")
@@ -139,7 +145,13 @@ func TestDashboardLimitExceededKeepsRealPercentAndCapsOnlyTheBar(t *testing.T) {
 	seedDashboardMonthlyLimitsInvoicePaymentScenario(t, db, now)
 	execTestSQL(t, db, `UPDATE cost_limits SET max_amount_monthly = 5000 WHERE id = 'limit-dashboard-card'`)
 
-	dashboard := BuildDashboardData(db, "user-dashboard-monthly", "ws-dashboard-monthly")
+	dashboard, err := BuildDashboardData(db, "user-dashboard-monthly", "ws-dashboard-monthly")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	var card *DashboardLimitCard
 	for i := range dashboard.Limits {
 		if dashboard.Limits[i].CategoryName == "Compras Cartao" {

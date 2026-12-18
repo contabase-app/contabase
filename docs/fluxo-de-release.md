@@ -23,11 +23,12 @@ O ContaBase usa SemVer. A tag pública, o arquivo `VERSION`, o changelog e a not
 - `v1.0.0-beta.8` — oitava candidata da linha 1.0, materializada como prerelease com artifacts, GHCR versionada e schema 83. Os tarballs publicados não incluíram `contabase/lib/contabase-update-wrapper.sh`, e a instalação nova pelo instalador standalone ficou bloqueada com falha fechada. A tag, a Release, os artifacts e o histórico permanecem imutáveis.
 - `v1.0.0-beta.9` — nona candidata da linha 1.0, publicada como prerelease com artifacts Linux amd64/arm64, checksums, GHCR e canal Beta. Corrigiu a distribuição standalone da Beta 8 e endureceu o instalador Release. A tag e os artifacts permanecem imutáveis.
 - `v1.0.0-beta.10` — décima candidata da linha 1.0, publicada como prerelease com artifacts Linux amd64/arm64, checksums, GHCR e canal Beta. Corrigiu as permissões do bundle Release e adicionou o preflight de acesso pelo usuário do serviço. Schema 83, sem migration nova. A tag e os artifacts permanecem imutáveis.
+- `v1.0.0-beta.11` — décima primeira candidata da linha 1.0, materializada como prerelease com artifacts Linux amd64/arm64, checksums, GHCR e canal Beta. Integrou o patrimônio dos investimentos ao Dashboard e ao módulo de Investimentos, com a migration 84 e schema 84. A tag e os artifacts permanecem imutáveis.
 
-## ContaBase v1.0.0-beta.11
+## ContaBase v1.0.0-beta.12
 
-- **Novidades da Beta 11:** integração patrimonial das contas de investimento ao Dashboard e ao módulo de Investimentos, com preferência e cobertura por conta, posições ajustadas por aportes e operações, tratamento de resgates e estornos, indicadores consolidados, distribuição por conta e tipo, filtros, agrupamentos e ações rápidas. A migration 84 adiciona as tabelas append-only de cobertura e fechamento e preserva integralmente os tipos predefinidos, personalizados e legados. Schema 84.
-- **Beta 10 publicada:** a versão anterior corrigiu as permissões do bundle Release e permanece imutável.
+- **Novidades da Beta 12:** correção da consistência financeira entre ADMIN, MANAGER e USER do mesmo workspace, acesso somente leitura ao módulo de Investimentos para o papel USER, liquidação operacional de receitas e despesas, pagamento integral e parcial de faturas com proteção contra duplicidade, comprovantes operacionais compartilhados, interface ajustada por permissões e retrocompatibilidade cumulativa de backups com gate obrigatório. Schema 84, sem migration nova.
+- **Beta 11 publicada:** a versão anterior integrou o patrimônio dos investimentos ao Dashboard e ao módulo de Investimentos e permanece imutável.
 
 ## Processo de publicação
 
@@ -90,7 +91,8 @@ Após tentativa de startup da candidata, falhas não autorizam executar automati
 - [Release Notes](../RELEASE_NOTES.md)
 - [GitHub Releases](https://github.com/contabase-app/contabase/releases)
 - [GHCR](https://github.com/contabase-app/contabase/pkgs/container/contabase)
-- [Nota da v1.0.0-beta.11](releases/v1.0.0-beta.11.md)
+- [Nota da v1.0.0-beta.12](releases/v1.0.0-beta.12.md)
+- [Nota da v1.0.0-beta.11 — publicada](releases/v1.0.0-beta.11.md)
 - [Nota da v1.0.0-beta.10 — publicada](releases/v1.0.0-beta.10.md)
 - [Nota da v1.0.0-beta.9 — publicada](releases/v1.0.0-beta.9.md)
 - [Nota da v1.0.0-beta.8](releases/v1.0.0-beta.8.md)

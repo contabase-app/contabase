@@ -93,12 +93,10 @@ func TestB7GateCancellationCompensatesIntegrally(t *testing.T) {
 	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento/previa/extra", h.admin, b7GateCancellationPreviewForm("x"), true, true), http.StatusNotFound)
 
 	previewForm := b7GateCancellationPreviewForm("Gate D integral motivo")
-	// RBAC: only ADMIN holds investments:write.
-	for _, user := range []string{"manager-user", "regular-user"} {
-		session := h.session(t, user, "workspace-rbac")
-		requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento/previa", session, previewForm, true, true), http.StatusForbidden)
-		requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento", session, url.Values{"request_id": {uuid.NewString()}, "reason": {"x"}}, true, true), http.StatusForbidden)
-	}
+	// RBAC: USER lacks investments:write; ADMIN and MANAGER hold it.
+	regular := h.session(t, "regular-user", "workspace-rbac")
+	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento/previa", regular, previewForm, true, true), http.StatusForbidden)
+	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento", regular, url.Values{"request_id": {uuid.NewString()}, "reason": {"x"}}, true, true), http.StatusForbidden)
 	// CSRF on both POSTs; a missing token must not reach the writer.
 	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento/previa", h.admin, previewForm, false, true), http.StatusForbidden)
 	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos/"+id+"/cancelamento", h.admin, url.Values{"request_id": {uuid.NewString()}, "reason": {"x"}}, false, true), http.StatusForbidden)
@@ -258,7 +256,7 @@ func TestB7GateCancellationCompensatesIntegrally(t *testing.T) {
 		t.Fatal("receipt route did not render the persisted receipt")
 	}
 	for _, user := range []string{"manager-user", "regular-user"} {
-		requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos/"+id+"/cancelamento", h.session(t, user, "workspace-rbac"), nil, false, false), http.StatusForbidden)
+		requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos/"+id+"/cancelamento", h.session(t, user, "workspace-rbac"), nil, false, false), http.StatusOK)
 	}
 	requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos/"+id+"/cancelamento", h.session(t, "admin-user", "workspace-b"), nil, false, false), http.StatusNotFound)
 	requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos/missing/cancelamento", h.admin, nil, false, false), http.StatusNotFound)

@@ -1,0 +1,40 @@
+{
+  "fixture_id": "v1.0.0-beta.12-schema84-synthetic",
+  "application_version": "v1.0.0-beta.12",
+  "source_commit": "704d14c695eabcf96f360826dd6db3d3a4a70cae",
+  "schema_version": 84,
+  "backup_format": "sqlite-single-file",
+  "fixture_format": "deterministic-plain-sql-logical-dump",
+  "fixture_sql": "schema84-synthetic.sql",
+  "fixture_sql_sha256": "b8da6ff326e6eade1ff6338de61c4f7d5e31ee56013b933fa865acae340e0053",
+  "source_synthetic_backup_sha256": "ac9e2ad4d2ab494633c0c97439ce667189b11149a4206cd400358fd826ee5d37",
+  "synthetic_only": true,
+  "generation_procedure": "Exact v1.0.0-beta.12 source commit compiled as a separate binary; synthetic schema-84 database reconstructed in an isolated disposable data directory from the frozen synthetic-only matrix dataset (same synthetic records as the historical fixtures), with no real backup or production data. The candidate runtime opened the database and the administrative SQLite backup path exported it. The bytes were frozen as a readable SQL logical dump (DDL, synthetic rows, migration registry).",
+  "expected_schema_version_after_import": 84,
+  "expected_counts": {
+    "users": 2,
+    "workspaces": 2,
+    "workspace_members": 4,
+    "accounts": 7,
+    "transactions": 18,
+    "credit_cards": 1,
+    "invoices": 1,
+    "invoice_payments": 1,
+    "recurring_rules": 1,
+    "investments": 4,
+    "investment_purchases": 5,
+    "investment_valuations": 4,
+    "investment_withdrawals": 1,
+    "investment_withdrawal_allocations": 1,
+    "investment_valuation_closures": 1,
+    "investment_account_coverage_confirmations": 1
+  },
+  "expected_invariants": {
+    "sum_account_balances_cents": 1804456,
+    "sum_transactions_cents": 754345,
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "fabricated_closures": 0,
+    "fabricated_coverage_confirmations": 0
+  }
+}

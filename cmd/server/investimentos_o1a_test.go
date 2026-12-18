@@ -170,9 +170,12 @@ func TestInvestimentosO1AGuards(t *testing.T) {
 			method = "GET"
 		}
 		requireInvestimentosStatus(t, h.request(t, method, f.path(op), "", form, true, false), 303)
-		for _, user := range []string{"manager-user", "regular-user"} {
-			requireInvestimentosStatus(t, h.request(t, method, f.path(op), h.session(t, user, "workspace-rbac"), form, true, false), 403)
+		regular := h.session(t, "regular-user", "workspace-rbac")
+		wantRegular := 403
+		if method == "GET" {
+			wantRegular = 200
 		}
+		requireInvestimentosStatus(t, h.request(t, method, f.path(op), regular, form, true, false), wantRegular)
 		if method == "POST" {
 			requireInvestimentosStatus(t, h.request(t, method, f.path(op), h.admin, form, false, false), 403)
 			req := httptest.NewRequest(method, f.path(op), strings.NewReader(form.Encode()))

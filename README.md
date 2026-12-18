@@ -6,7 +6,7 @@
     </picture>
   </h1>
   <p>Gerenciador financeiro self-hosted, privado e de código aberto.</p>
-  <p><strong>v1.0.0-beta.11</strong></p>
+  <p><strong>v1.0.0-beta.12</strong></p>
   <p>
     <a href="https://contabase.pages.dev/"><strong>Acessar a Página Oficial</strong></a><br>
     <a href="https://contabase.pages.dev/setup/"><strong>Guia Completo de Instalação</strong></a>
@@ -45,7 +45,8 @@ Os guias técnicos locais detalham [instalação](docs/instalacao.md), [Docker](
 - [Segurança](SECURITY.md)
 - [Privacidade](PRIVACY.md)
 - [Termos de uso](TERMS.md)
-- [ContaBase v1.0.0-beta.11](docs/releases/v1.0.0-beta.11.md)
+- [ContaBase v1.0.0-beta.12](docs/releases/v1.0.0-beta.12.md)
+- [Beta 11 publicada — v1.0.0-beta.11](docs/releases/v1.0.0-beta.11.md)
 - [Beta 10 publicada — v1.0.0-beta.10](docs/releases/v1.0.0-beta.10.md)
 - [Beta 9 publicada — v1.0.0-beta.9](docs/releases/v1.0.0-beta.9.md)
 - [Beta anterior — v1.0.0-beta.8](docs/releases/v1.0.0-beta.8.md)
@@ -58,9 +59,17 @@ Os guias técnicos locais detalham [instalação](docs/instalacao.md), [Docker](
 - [Histórico da beta.2](docs/releases/v1.0.0-beta.2.md)
 - [Histórico da primeira beta](docs/releases/v0.1.0-beta.1.md)
 
-## Novidades da Beta 11
+## Novidades da Beta 12
 
-A Beta 11 integra o patrimônio das contas de investimento ao Dashboard e ao módulo de Investimentos sem transformar posições em receita, despesa ou movimentação de saldo. O Dashboard passa a usar uma única avaliação efetiva por conta, com fonte identificada e fallback explícito quando a cobertura não permite usar a posição patrimonial. A carteira ganha indicadores consolidados, distribuição por conta e por tipo, filtros, agrupamentos e ações rápidas, além do acabamento visual e responsivo.
+A Beta 12 corrige a divergência de valores financeiros entre usuários do mesmo workspace e libera o acesso ao módulo de Investimentos para usuários autorizados, com o papel USER em modo somente leitura. A versão também habilita a liquidação operacional de receitas e despesas, o pagamento integral e parcial de faturas, comprovantes operacionais compartilhados e proteção contra pagamentos duplicados, além de consolidar a retrocompatibilidade de backups e o gate permanente da matriz histórica.
+
+A interface passa a refletir as permissões de cada papel. O USER pode confirmar pagamentos e recebimentos elegíveis, lidar com faturas e anexar ou consultar comprovantes permitidos, sem editar, excluir, reverter, agendar, operar em lote ou administrar contas, cartões, usuários e configurações. ADMIN e MANAGER preservam as capacidades de gerenciamento.
+
+O schema permanece 84, sem migration nova. Recomenda-se HTTPS para instalações self-hosted; o pagamento parcial pelo USER depende de contexto seguro e coordenação entre abas, e o backup administrativo do painel não inclui uploads físicos. Consulte as [notas da Beta 12](docs/releases/v1.0.0-beta.12.md).
+
+## Beta 11 publicada
+
+A Beta 11 integrou o patrimônio das contas de investimento ao Dashboard e ao módulo de Investimentos sem transformar posições em receita, despesa ou movimentação de saldo. O Dashboard passou a usar uma única avaliação efetiva por conta, com fonte identificada e fallback explícito quando a cobertura não permite usar a posição patrimonial. A carteira ganhou indicadores consolidados, distribuição por conta e por tipo, filtros, agrupamentos e ações rápidas, além do acabamento visual e responsivo.
 
 A migration 84 adiciona a preferência de avaliação por conta, as confirmações de cobertura patrimonial e os fechamentos append-only de posição. Os tipos de investimento existentes — predefinidos, personalizados e legados — são preservados integralmente e continuam disponíveis para filtros, agrupamentos, gráficos e reclassificação manual, sem alterar saldos, aportes, resgates ou posições. Faça backup antes de atualizar; a versão não possui down migration.
 

@@ -245,8 +245,8 @@ func seedInvestmentHandlerDB(t *testing.T) (*InvestimentosHandler, *Investimento
 	execTestSQL(t, db, `INSERT INTO accounts (id, workspace_id, name, type) VALUES ('acc-inv-a', 'ws-a', 'Corretora A', 'INVESTMENT')`)
 	execTestSQL(t, db, `INSERT INTO accounts (id, workspace_id, name, type) VALUES ('acc-checking-a', 'ws-a', 'Banco A', 'CHECKING')`)
 	execTestSQL(t, db, `INSERT INTO accounts (id, workspace_id, name, type) VALUES ('acc-inv-b', 'ws-b', 'Corretora B', 'INVESTMENT')`)
-	handlerA := &InvestimentosHandler{DB: db, WriterDB: db, WorkspaceID: "ws-a", UserID: "user-a"}
-	handlerB := &InvestimentosHandler{DB: db, WriterDB: db, WorkspaceID: "ws-b", UserID: "user-b"}
+	handlerA := &InvestimentosHandler{DB: db, WriterDB: db, WorkspaceID: "ws-a", UserID: "user-a", CanWrite: true}
+	handlerB := &InvestimentosHandler{DB: db, WriterDB: db, WorkspaceID: "ws-b", UserID: "user-b", CanWrite: true}
 	return handlerA, handlerB
 }
 
@@ -601,7 +601,7 @@ func TestInvestimentosHTTPImmediateAcrossDiskPools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := &InvestimentosHandler{DB: pools.DB, WriterDB: pools.Immediate, WorkspaceID: "ws-a", UserID: "user-a"}
+	h := &InvestimentosHandler{DB: pools.DB, WriterDB: pools.Immediate, WorkspaceID: "ws-a", UserID: "user-a", CanWrite: true}
 	created := mustHandlerCreate(t, h, investmentFormValues())
 
 	// A separate connection owns the writer reservation. WAL reads still work.
@@ -907,7 +907,7 @@ func newValuationDiskHandler(t *testing.T) (*InvestimentosHandler, *database.Run
 	pools.Immediate.SetMaxOpenConns(1)
 	pools.Immediate.SetMaxIdleConns(1)
 	execTestSQL(t, pools.Immediate, `PRAGMA busy_timeout=25`)
-	h := &InvestimentosHandler{DB: pools.DB, WriterDB: pools.Immediate, WorkspaceID: "ws-a", UserID: "user-a"}
+	h := &InvestimentosHandler{DB: pools.DB, WriterDB: pools.Immediate, WorkspaceID: "ws-a", UserID: "user-a", CanWrite: true}
 	inv := mustHandlerCreate(t, h, investmentFormValues())
 	return h, pools, path, inv
 }

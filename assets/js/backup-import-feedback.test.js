@@ -460,6 +460,7 @@ test('respostas HTTP usam fallback seguro e tom de alerta', () => {
     { status: 400, pattern: /validação/ },
     { status: 403, pattern: /permissão/ },
     { status: 409, pattern: /outra operação/ },
+    { status: 408, pattern: /tempo limite/ },
     { status: 413, pattern: /50 MiB/ },
     { status: 429, pattern: /Muitas tentativas/ },
     { status: 429, headers: { 'Retry-After': '120' }, pattern: /Aguarde 2 minutos/ },

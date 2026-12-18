@@ -412,6 +412,7 @@ func TestTogglePagamentoChangesAccountInBusinessWorkspace(t *testing.T) {
 	now := time.Now().Unix()
 	execTestSQL(t, db, `INSERT INTO users (id, name, email, password_hash, created_at, updated_at) VALUES ('business-user', 'Business User', 'business@example.com', 'hash', ?, ?)`, now, now)
 	execTestSQL(t, db, `INSERT INTO workspaces (id, name, type, created_at, updated_at) VALUES ('ws-payment-business', 'Empresa', 'business', ?, ?)`, now, now)
+	execTestSQL(t, db, `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES ('ws-payment-business', 'business-user', 'ADMIN', ?)`, now)
 	execTestSQL(t, db, `
 		INSERT INTO accounts (id, workspace_id, name, type, initial_balance, current_balance, created_at, updated_at)
 		VALUES

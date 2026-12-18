@@ -1,6 +1,6 @@
 # Investimentos
 
-Este guia descreve o comportamento da `v1.0.0-beta.11`. A disponibilidade depende da flag da instância e do método de instalação.
+Este guia descreve o comportamento da `v1.0.0-beta.12`. A disponibilidade depende da flag da instância e do método de instalação.
 
 ## Disponibilidade
 
@@ -42,6 +42,12 @@ Compras adicionais (não iniciais) podem ser estornadas individualmente. Em comp
 O lote inicial sem transferência automática pode ser cancelado pelo fluxo de registro record-only (schema 81), sem movimentação financeira e com recibo imutável. O estorno individual continua restrito a compras adicionais.
 
 Após um estorno individual, contas e lote não ficam congelados: movimentos, renomeação e transições de ciclo de vida permitidas pelas regras existentes continuam funcionando (schema 82).
+
+## Acesso por papel
+
+A partir da Beta 12, ADMIN, MANAGER e USER do mesmo workspace visualizam os mesmos valores consolidados no Dashboard, nos indicadores patrimoniais e na composição de contas. A resolução financeira e patrimonial não depende do papel do visualizador; fórmulas, saldos e regras financeiras permanecem inalterados.
+
+O papel USER tem acesso somente leitura ao módulo de Investimentos: navegação, carteira, indicadores, distribuição, detalhes e metadados de cobertura ficam disponíveis, sem ações de gerenciamento. O backend continua exigindo permissão de escrita, CSRF e autorização de papel em todas as rotas mutáveis, inclusive quando a flag do módulo está desligada. ADMIN e MANAGER preservam leitura e escrita conforme os controles do workspace, e a alternância entre workspaces Personal e Business reaplica as permissões do workspace ativo.
 
 ## Patrimônio, conferência e tipos
 

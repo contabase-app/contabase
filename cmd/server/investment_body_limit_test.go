@@ -208,7 +208,7 @@ func TestInvestmentBodyLimitPreservesAuthCSRFAndRBACPrecedence(t *testing.T) {
 	}
 	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos", "", investimentosRouteForm(), false, false), http.StatusForbidden)
 	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos", h.admin, investimentosRouteForm(), false, false), http.StatusForbidden)
-	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos", manager, investimentosRouteForm(), true, false), http.StatusForbidden)
+	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos", manager, investimentosRouteForm(), true, false), http.StatusSeeOther)
 	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos", regular, investimentosRouteForm(), true, false), http.StatusForbidden)
 
 	form := investimentosRouteForm()
@@ -228,7 +228,7 @@ func TestInvestmentBodyLimitPreservesAuthCSRFAndRBACPrecedence(t *testing.T) {
 		{"unauthenticated without csrf", "", "", false},
 		{"authenticated without csrf", h.admin, "", false},
 		{"authorized role with valid csrf", h.admin, h.signer.issue(time.Now()), true},
-		{"denied role with valid csrf", manager, h.signer.issue(time.Now()), true},
+		{"denied role with valid csrf", regular, h.signer.issue(time.Now()), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rr := investmentBodyLimitServe(h, investmentBodyLimitRequest(t, h, "/investimentos", tc.session, largeBody, int64(len(largeBody)), tc.token, tc.csrfInHeader))
@@ -237,7 +237,7 @@ func TestInvestmentBodyLimitPreservesAuthCSRFAndRBACPrecedence(t *testing.T) {
 	}
 
 	snapshot := readInvestmentBodyLimitSnapshot(t, h)
-	if snapshot.investments != 1 || snapshot.transactions != 0 || snapshot.balance != 0 {
+	if snapshot.investments != 2 || snapshot.transactions != 0 || snapshot.balance != 0 {
 		t.Fatalf("precedence requests changed state: %+v", snapshot)
 	}
 }

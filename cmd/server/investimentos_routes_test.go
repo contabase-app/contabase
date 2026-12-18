@@ -220,17 +220,26 @@ func TestInvestimentosRoutesRBACAndCSRF(t *testing.T) {
 			if rr.Header().Get("Location") != "/login" {
 				t.Fatal("missing login redirect")
 			}
-			// A nil base panics if the protected callback reaches handler binding.
-			// Auth has its own DB; a 403 proves the guard returned beforehand.
-			blocked := http.NewServeMux()
-			registerInvestimentosRoutes(blocked, h.service, h.signer, nil)
-			normal := h.mux
-			h.mux = blocked
-			defer func() { h.mux = normal }()
 			for _, user := range []string{"manager-user", "regular-user"} {
 				session := h.session(t, user, "workspace-rbac")
+				if route.method == "GET" {
+					for _, hx := range []bool{false, true} {
+						requireInvestimentosStatus(t, h.request(t, route.method, route.path, session, investimentosRouteForm(), true, hx), 200)
+					}
+					continue
+				}
+				if user == "manager-user" {
+					continue
+				}
 				for _, hx := range []bool{false, true} {
+					// A nil base panics if the protected callback reaches handler binding.
+					// Auth has its own DB; a 403 proves the guard returned beforehand.
+					blocked := http.NewServeMux()
+					registerInvestimentosRoutes(blocked, h.service, h.signer, nil)
+					normal := h.mux
+					h.mux = blocked
 					rr := h.request(t, route.method, route.path, session, investimentosRouteForm(), true, hx)
+					h.mux = normal
 					requireInvestimentosStatus(t, rr, 403)
 					if hx && rr.Header().Get("HX-Retarget") != "#main-content" {
 						t.Fatal("403 bypassed respondForbidden")
@@ -546,7 +555,8 @@ func TestInvestimentosRoutesShapesAndMembership(t *testing.T) {
 	if err := h.service.UpdateSessionWorkspace(h.admin, "workspace-b"); err != nil {
 		t.Fatal(err)
 	}
-	requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos", h.admin, nil, false, false), 403)
+	requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos", h.admin, nil, false, false), 200)
+	requireInvestimentosStatus(t, h.request(t, "POST", "/investimentos", h.admin, investimentosRouteForm(), true, false), 403)
 	h.exec(t, `DELETE FROM workspace_members WHERE user_id='admin-user' AND workspace_id='workspace-b'`)
 	requireInvestimentosStatus(t, h.request(t, "GET", "/investimentos", h.admin, nil, false, false), 303)
 }
@@ -617,11 +627,8 @@ func TestInvestimentosValuationRoutesRBACAndCSRF(t *testing.T) {
 	h := newInvestimentosRoutesHarness(t)
 	id := h.create(t, "Valuation authorization")
 	path := "/investimentos/" + id + "/valuations"
-	for _, user := range []string{"manager-user", "regular-user"} {
-		session := h.session(t, user, "workspace-rbac")
-		for _, hx := range []bool{false, true} {
-			requireInvestimentosStatus(t, h.request(t, "POST", path, session, investimentosValuationForm(), true, hx), 403)
-		}
+	for _, hx := range []bool{false, true} {
+		requireInvestimentosStatus(t, h.request(t, "POST", path, h.session(t, "regular-user", "workspace-rbac"), investimentosValuationForm(), true, hx), 403)
 	}
 	requireInvestimentosStatus(t, h.request(t, "POST", path, h.admin, investimentosValuationForm(), false, false), 403)
 	var count int
@@ -632,10 +639,8 @@ func TestInvestimentosValuationRoutesRBACAndCSRF(t *testing.T) {
 	// form would produce 400. Permission denial must precede both paths.
 	writer := h.base.WriterDB
 	h.base.WriterDB = nil
-	for _, user := range []string{"manager-user", "regular-user"} {
-		session := h.session(t, user, "workspace-rbac")
-		requireInvestimentosStatus(t, h.request(t, "POST", path, session, url.Values{"amount_cents": {"invalid"}}, true, false), 403)
-	}
+	session := h.session(t, "regular-user", "workspace-rbac")
+	requireInvestimentosStatus(t, h.request(t, "POST", path, session, url.Values{"amount_cents": {"invalid"}}, true, false), 403)
 	requireInvestimentosStatus(t, h.request(t, "POST", path, h.admin, investimentosValuationForm(), false, false), 403)
 	requireInvestimentosStatus(t, h.request(t, "POST", path, h.admin, investimentosValuationForm(), true, false), 500)
 	h.base.WriterDB = writer
@@ -806,14 +811,12 @@ func TestInvestimentosLifecycleRoutesRBACCSRFAndShapes(t *testing.T) {
 			registerInvestimentosRoutes(blocked, h.service, h.signer, nil)
 			h.mux = blocked
 			// nil base proves every denial returns before handler binding/service.
-			for _, user := range []string{"manager-user", "regular-user"} {
-				session := h.session(t, user, "workspace-rbac")
-				for _, hx := range []bool{false, true} {
-					rr := h.request(t, "POST", path, session, investimentosLifecycleForm(), true, hx)
-					requireInvestimentosStatus(t, rr, 403)
-					if hx && rr.Header().Get("HX-Retarget") != "#main-content" {
-						t.Fatal("respondForbidden bypassed")
-					}
+			session := h.session(t, "regular-user", "workspace-rbac")
+			for _, hx := range []bool{false, true} {
+				rr := h.request(t, "POST", path, session, investimentosLifecycleForm(), true, hx)
+				requireInvestimentosStatus(t, rr, 403)
+				if hx && rr.Header().Get("HX-Retarget") != "#main-content" {
+					t.Fatal("respondForbidden bypassed")
 				}
 			}
 			requireInvestimentosStatus(t, h.request(t, "POST", path, h.admin, investimentosLifecycleForm(), false, false), 403)

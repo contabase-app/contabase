@@ -145,6 +145,8 @@
         return 'Sua sessão expirou ou não tem permissão para importar backups. Faça login novamente e repita a operação.';
       case 409:
         return 'O sistema está concluindo outra operação. Aguarde alguns instantes e tente novamente.';
+      case 408:
+        return 'O envio do backup excedeu o tempo limite. O banco atual não foi alterado; verifique o estado e tente novamente.';
       case 413:
         return 'O backup excede o limite de 50 MiB para importação.';
       case 429:

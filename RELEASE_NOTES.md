@@ -3,6 +3,54 @@
 Este documento é o índice principal das notas de lançamento do ContaBase.
 Para o histórico técnico detalhado, consulte o [CHANGELOG.md](CHANGELOG.md).
 
+## ContaBase v1.0.0-beta.12
+
+A Beta 12 corrige a divergência de valores financeiros entre usuários do mesmo workspace e libera o acesso ao módulo de Investimentos para usuários autorizados, mantendo o papel USER em modo somente leitura. A versão também habilita a liquidação operacional segura de receitas e despesas, o pagamento integral e parcial de faturas, comprovantes compartilhados e proteção contra duplicidade, além de consolidar a retrocompatibilidade de backups e o gate permanente da matriz histórica.
+
+**Correções**
+
+- **Consistência financeira entre papéis:** ADMIN, MANAGER e USER do mesmo workspace passam a ver os mesmos valores consolidados no Dashboard, nos indicadores patrimoniais e na composição de contas. Fórmulas, saldos e regras financeiras não foram alterados.
+- **Acesso a Investimentos:** o USER autorizado acessa o módulo de Investimentos e suas telas de leitura; o papel não recebe controles de gerenciamento e não consegue movimentar investimentos pela interface nem por requisição direta.
+- **Indicadores patrimoniais:** patrimônio, valorização, fonte de avaliação, cobertura e distribuição usam a mesma resolução consolidada para todos os papéis do workspace.
+- **Compatibilidade de restauração:** backups SQLite válidos de versões anteriores permanecem restauráveis, com validação integral antes da troca e preservação dos dados em rejeição.
+- **Backups renomeados:** um arquivo `.db` renomeado é aceito quando acompanhado de manifesto v1 válido, com SHA-256, tamanho e schema correspondentes.
+- **Importação sem manifesto:** a exportação SQLite bruta do painel é aceita somente com confirmação explícita, e o manifesto inválido nunca cai automaticamente para esse modo.
+- **Feedback e prazos de restauração:** importação administrativa e restore pelo setup exibem mensagens específicas e possuem prazos ampliados para conexões lentas, preservando os limites de tamanho e a segurança de admissão.
+
+**Melhorias**
+
+- **Liquidação operacional pelo USER:** usuários operacionais podem confirmar pagamentos e recebimentos de receitas e despesas elegíveis, escolhendo uma conta elegível ativa do workspace.
+- **Pagamento integral e parcial de faturas:** o USER pode quitar a fatura ou registrar pagamento parcial com atualização coerente dos saldos e do saldo pendente.
+- **Proteção contra pagamentos duplicados:** a mesma intenção é preservada após duplo submit, resposta atrasada, timeout, reabertura do modal ou atualização da página; uma nova intenção legítima continua permitida.
+- **Coordenação entre abas:** o pagamento parcial é coordenado entre abas e falha fechado quando o contexto seguro ou a coordenação não estão disponíveis.
+- **Comprovantes compartilhados:** o USER pode anexar um comprovante a lançamento operacional elegível de outro usuário do mesmo workspace e consultar os comprovantes aos quais tem acesso; substituição e exclusão continuam bloqueadas para o papel.
+- **Interface conforme permissões:** listagens, faturas, contas, notificações, detalhes e Investimentos exibem apenas ações autorizadas; ADMIN e MANAGER preservam as capacidades de gerenciamento.
+- **Validação permanente de backups:** a matriz histórica cumulativa passa a fazer parte dos gates obrigatórios de publicação, com fixtures sintéticas, checksums e verificação de ausência de skips.
+
+**Compatibilidade**
+
+- Recomenda-se HTTPS para instalações self-hosted, especialmente para recursos que dependem de contexto seguro.
+- O pagamento parcial pelo USER requer contexto seguro e suporte a coordenação entre abas (Web Locks); a limitação de origens HTTP não seguras permanece aceita e bloqueia a ação de forma segura.
+- O backup administrativo do banco não inclui necessariamente os arquivos físicos dos comprovantes e uploads; para recuperação completa, use o pacote operacional.
+- Os limites de restauração (50 MiB no painel administrativo e 32 MiB no setup) e os procedimentos alternativos para arquivos maiores estão documentados em [Backup e restauração](docs/backup-restauracao.md).
+- O schema permanece 84: não há migration nova na Beta 12. Instalações na Beta 11 atualizam sem etapa de banco; instalações em schema 83 aplicam a migration 84 existente uma única vez.
+- Builds, artifacts e imagem Docker usam Go 1.26.12, com correções de segurança da biblioteca padrão.
+
+**Instalação**
+
+- Confirme a disponibilidade da tag `v1.0.0-beta.12`, da GitHub Release e dos artefatos do método escolhido antes de instalar.
+- Release binário em LXC/VPS com systemd: helper da tag a partir de um checkout completo, com artifacts `amd64`/`arm64` e verificação de `checksums.txt`.
+- Docker: imagem `ghcr.io/contabase-app/contabase:v1.0.0-beta.12` por tag, após publicação e homologação.
+- Source: build local com Go/Node.
+- Use uma versão fixa; não use `main`, `beta`, `dev`, `stable` ou `latest` como versão de instalação.
+
+**Limitações**
+
+- O simulador systemd preexistente de `scripts/tests/test_update_backup_contract.sh` mantém dívida técnica registrada e aceita; a validação real de instalação e atualização em Linux descartável segue obrigatória.
+- A pendência herdada da Beta 7 sobre recorrências legadas permanece aberta.
+
+Consulte as [notas da versão](docs/releases/v1.0.0-beta.12.md) e o [Guia Completo de Instalação](https://contabase.pages.dev/setup/).
+
 ## ContaBase v1.0.0-beta.11
 
 A Beta 11 integra o patrimônio das contas de investimento ao Dashboard e ao módulo de Investimentos. O Dashboard passa a usar uma única avaliação efetiva por conta, com fonte identificada e fallback explícito quando a conferência não permite usar o valor atualizado dos investimentos. A carteira ganha indicadores consolidados, distribuição por conta e por tipo, filtros, agrupamentos e ações rápidas, além do acabamento visual e responsivo.

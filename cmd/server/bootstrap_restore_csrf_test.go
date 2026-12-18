@@ -42,7 +42,7 @@ func TestSetupPageRendersCSRFForCreateAndRestoreForms(t *testing.T) {
 	if got := strings.Count(body, `name="csrf_token" value="test-csrf-token"`); got != 2 {
 		t.Fatalf("expected CSRF token in setup and restore forms, got %d occurrences", got)
 	}
-	for _, want := range []string{`id="setup-backup-file"`, `id="setup-file-name"`, "Arquivo selecionado:"} {
+	for _, want := range []string{`id="setup-backup-file"`, `id="setup-file-name"`, "Arquivo selecionado:", "Backup sem manifesto", "não são restaurados"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("expected setup template to expose selected backup file marker %q", want)
 		}

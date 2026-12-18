@@ -13,10 +13,9 @@ O banco principal e SQLite, entao os dados ficam concentrados em arquivos.
 
 ## Backup pelo painel
 
-O painel administrativo pode exportar o banco atual em formato `.db`.
-Esse backup inclui os dados do banco, mas nao inclui os arquivos de upload nem os segredos do ambiente.
+O painel administrativo pode exportar o banco atual em formato `.db` avulso, sem `.manifest.json` e sem arquivos fisicos de upload. Esse backup inclui os dados do banco, mas nao inclui anexos, comprovantes, imagens nem os segredos do ambiente.
 
-Use quando quiser uma copia rapida do banco.
+Use quando quiser uma copia rapida do banco. Para restaura-lo no painel, marque a confirmacao informada de backup sem manifesto; o painel valida o SQLite, schema, migrations, integridade e foreign keys antes da troca. Para recuperacao completa, inclusive uploads, use o pacote operacional `scripts/ops/backup.sh`.
 
 Na mesma tela, o administrador global ve o local logico `DATA_DIR/backups/` e
 os metadados de ate sete snapshots diarios: nome base, data/hora e tamanho. A
@@ -34,13 +33,34 @@ restore. Dias em que a aplicacao ficou desligada nao podem ser recriados.
 
 ## Restauração pelo painel
 
-O restore administrativo normal exige o arquivo `.db` e o manifesto `.manifest.json` gerado junto do backup pré-migration. O painel valida o nome do arquivo, SHA-256, tamanho, schema, `integrity_check` e `foreign_key_check` antes de substituir o banco. Manifesto ausente, inválido ou de outro arquivo bloqueia a restauração.
+O painel restaura **somente o banco SQLite**. Anexos, comprovantes, imagens e outros arquivos em `data/uploads/` não estão incluídos no `.db` exportado pelo painel e não são restaurados, apagados ou substituídos pelo restore administrativo. Para backup completo com banco e uploads, use o backup operacional descrito abaixo. Preserve `data/uploads/` e as chaves do `.env.docker` separadamente.
 
-O export rápido do painel gera apenas um `.db` avulso. Para restaurá-lo no fluxo normal, forneça também um `.manifest.json` correspondente; caso contrário, use o modo legado explícito.
+O backup pode ser importado de duas formas:
 
-Backups antigos ou sem manifesto usam o **modo legado explícito** do formulário. Ele não é ativado automaticamente pela ausência do arquivo e continua validando schema, integridade e foreign keys. O checksum do manifesto é evidência de integridade, não autenticação contra adulteração intencional.
+- **Com manifesto `.manifest.json` (v1):** informe o banco `.db` e o manifesto correspondente. O painel valida SHA-256, tamanho, schema declarado, schema efetivo, registro de migrations, `integrity_check`, `foreign_key_check` e estrutura mínima. O campo `file` do manifesto precisa ser um nome simples seguro, mas o arquivo `.db` pode ter sido renomeado: a identidade e comprovada pelo conteudo (SHA-256, tamanho e schema), nao pelo nome fisico. Se o manifesto for enviado e falhar, a importacao e rejeitada; nao existe fallback automatico para o modo sem manifesto.
+- **SQLite bruto sem manifesto (exportacao do painel):** o arquivo `.db` exportado pelo proprio ContaBase pode ser restaurado sem manifesto, desde que o operador marque a confirmacao explicita de **backup sem manifesto (exportacao SQLite bruta)**. O servidor valida integralmente o arquivo SQLite, schema, migrations, integridade e foreign keys antes de qualquer troca. Sem essa confirmacao informada, o upload e recusado. O modo legado explicito anterior continua aceito pelo nome de campo `legacy_restore=1`.
 
-A importação administrativa aceita arquivos de até 50 MiB e estende o prazo de leitura e de resposta para 15 minutos, porque o prazo global do servidor (60 s de leitura e 120 s de escrita) é curto para um backup representativo em conexão lenta. Se a instalação usa reverse proxy, configure também limites compatíveis; caso contrário, o proxy pode cortar o upload antes de o ContaBase concluir:
+Arquivo invalido, corrompido, schema futuro/desconhecido, manifesto invalido, checksum ou tamanho divergente, nome de arquivo malicioso e conflito entre manifesto e confirmacao de backup sem manifesto sao rejeitados antes de tocar no banco ativo. As mensagens distinguem essas categorias e os logs registram o motivo seguro (`manifest_invalid`, `checksum_mismatch`, `schema_future`, `not_sqlite`, etc.) sem expor caminhos internos ou dados financeiros.
+
+O checksum do manifesto e evidencia de integridade do arquivo, nao autenticacao contra substituicao intencional de banco e manifesto por quem controla o filesystem. Nao trate o manifesto como assinatura criptografica.
+
+### Compatibilidade entre versoes
+
+- Todo backup valido produzido por uma versao suportada permanece restauravel em versoes posteriores enquanto houver caminho de migrations suportado.
+- A compatibilidade depende de formato reconhecido, versao de manifesto reconhecida (quando presente), schema, cadeia de migrations, integridade, estrutura do banco e validacoes de seguranca; nao de um numero de beta da aplicacao.
+- Backups de schema 83 (Beta 8/Beta 9/Beta 10) sao importados com as migrations suportadas ate o schema atual. A importacao nao fabrica fechamentos de investimento nem confirmacoes financeiras para dados historicos.
+- Backups de schema 84 preservam fechamentos e confirmacoes existentes.
+- Backups de versao mais recente com schema ou formato futuro sao rejeitados. Atualizacao de uma instalacao existente e importacao de arquivo sao operacoes distintas; e o rollback de banco exige restore explicito do backup pre-migration/pre-restore, pois nao ha down migration automatica.
+
+### Limites, autenticacao e prazos
+
+A importacao administrativa aceita requisicoes de ate 50 MiB e estende os prazos de leitura e de resposta para 15 minutos por requisicao, acima dos prazos globais do servidor (60 s de leitura e 120 s de escrita). A restauracao pelo setup (bootstrap) aceita ate 32 MiB e tambem usa prazos de 15 minutos para leitura e resposta nessa rota, mantendo token local de setup, CSRF e rate limit. Nenhum desses limites amplia a autenticacao: o painel exige ADMIN global, sessao recente, CSRF e revalidacao antes da troca; o bootstrap exige token de setup valido, CSRF e limitacao de tentativas.
+
+Os limites incluem o corpo multipart inteiro, inclusive o manifesto e os campos do formulário. Se o envio exceder **32 MiB** e couber em **50 MiB**, conclua a configuração inicial de uma instalação nova ou descartável. Entre como administrador global, abra o painel de backups, reautentique-se quando solicitado e importe o arquivo com o manifesto correspondente ou com a confirmação de backup sem manifesto, conforme a origem.
+
+Faça isso apenas com autorização para substituir o banco inteiro. A restauração descarta os dados da configuração inicial e quaisquer gravações posteriores ao backup, invalida as sessões e exige novo login com uma conta do banco restaurado. Preserve os uploads e as chaves separadamente. Esse procedimento não atende a envios acima de 50 MiB.
+
+Se a instalacao usa reverse proxy, configure tambem limites compativeis; caso contrario, o proxy pode cortar o upload antes de o ContaBase concluir:
 
 ```nginx
 client_max_body_size 50m;
@@ -49,9 +69,9 @@ proxy_read_timeout 15m;
 proxy_send_timeout 15m;
 ```
 
-Em Caddy ou outro proxy, ajuste os timeouts equivalentes de leitura e escrita do corpo. O painel só afirma sucesso depois de receber a confirmação do servidor; se a conexão cair, ele mostra resultado não confirmado e orienta a verificar o estado antes de tentar novamente.
+Em Caddy ou outro proxy, ajuste os timeouts equivalentes de leitura e escrita do corpo. O painel so afirma sucesso depois de receber a confirmacao do servidor; se a conexao cair, ele mostra resultado nao confirmado e orienta a verificar o estado antes de tentar novamente. O limite de 60 s/120 s do servidor global continua valendo para as demais rotas.
 
-Restaurar um backup descarta todas as gravações feitas depois dele. Use um binário compatível com o schema restaurado e preserve uma cópia do banco atual se houver dados recentes a analisar.
+Restaurar um backup descarta todas as gravacoes feitas depois dele. Use um binario compativel com o schema restaurado e preserve uma copia do banco atual se houver dados recentes a analisar. Referencias de anexos presentes no banco restaurado sao contadas de forma nao destrutiva e referencias ausentes sao apenas registradas em log; nenhum arquivo e removido ou criado para "adequar" uploads ao banco.
 
 ## Backup operacional
 
@@ -100,11 +120,17 @@ eles sao a referencia para o restore normal e para o retorno explicito a Beta 7.
 O schema 83 remove as estruturas de Reservas e nao possui down migration; depois
 que o banco for aberto pela Beta 8, nao existe downgrade in-place.
 
-Na Beta 11, o schema 84 aplica a migration `investment_patrimony_integration`
+Desde a Beta 11, o schema 84 aplica a migration `investment_patrimony_integration`
 sobre o schema 83. Preserve o snapshot pre-migration e o manifesto: o retorno a
 Beta 10 exige restore desse pacote compativel com o binario anterior. A migration
 84 tambem nao possui down migration e nao preserva gravacoes posteriores ao
 backup.
+
+A Beta 12 mantem o schema 84, sem migration nova, e exige o gate cumulativo de
+retrocompatibilidade de backups tambem no Release Preflight publico e na
+validacao privada. Backups sinteticos e reais de Beta 8, Beta 9, Beta 10 e Beta
+11 permanecem restauráveis; a Beta 12 adiciona sua propria fixture a matriz sem
+alterar as anteriores.
 
 ## O que precisa ser preservado
 

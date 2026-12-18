@@ -14,7 +14,13 @@ func TestDashboardAndMetasLimitsUseParentAndSubcategoryConsistently(t *testing.T
 
 	seedLimitsConsistencyScenario(t, db)
 
-	dashboard := BuildDashboardData(db, "user-a", "ws-a")
+	dashboard, err := BuildDashboardData(db, "user-a", "ws-a")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	var dashCard *DashboardLimitCard
 	for i := range dashboard.Limits {
 		if dashboard.Limits[i].CategoryName == "Parent A" {
@@ -61,8 +67,17 @@ func TestDashboardAndMetasLimitsDoNotIncludeUnrelatedOrForeignWorkspaceExpenses(
 
 	seedLimitsConsistencyScenario(t, db)
 
-	dashboardA := BuildDashboardData(db, "user-a", "ws-a")
-	dashboardB := BuildDashboardData(db, "user-b", "ws-b")
+	dashboardA, err := BuildDashboardData(db, "user-a", "ws-a")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
+	dashboardB, err := BuildDashboardData(db, "user-b", "ws-b")
+	if err != nil {
+		t.Fatal(err)
+	}
 	metasHandlerA := MetasHandler{ActorRole: testMetasAdminRole, DB: db, WorkspaceID: "ws-a", UserID: "user-a"}
 	metasA, err := metasHandlerA.buildMetasData("")
 	if err != nil {

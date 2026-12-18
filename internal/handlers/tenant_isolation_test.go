@@ -20,7 +20,13 @@ func TestTenantIsolationReadModelsDoNotMixWorkspaces(t *testing.T) {
 
 	now := time.Now().UTC()
 
-	dashboard := BuildDashboardData(db, "user-a", "ws-a")
+	dashboard, err := BuildDashboardData(db, "user-a", "ws-a")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	assertIDs(t, "dashboard accounts", accountCardIDs(dashboard.Accounts), []string{"a-check"})
 	assertIDs(t, "dashboard cards", creditCardIDs(dashboard.Cards), []string{"a-card"})
 	if len(dashboard.Limits) != 1 || dashboard.Limits[0].CategoryName != "A Expense" {
@@ -482,8 +488,13 @@ func TestCreditCardAvailableLimitDisplay(t *testing.T) {
 
 	seedTenantIsolationScenario(t, db)
 
-	dashboard := BuildDashboardData(db, "user-a", "ws-a")
+	dashboard, err := BuildDashboardData(db, "user-a", "ws-a")
 
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	// ws-a has card 'a-card' with credit_limit=100000, invoice expense total=7000
 	// expected: limitAvailable = 100000 - 7000 = 93000 (R$ 930,00)
 	if len(dashboard.Cards) != 1 {
@@ -510,7 +521,10 @@ func TestCreditCardAvailableLimitDisplay(t *testing.T) {
 
 	// Also verify ws-b: card 'b-card' with credit_limit=900000, invoice expense=99000
 	// expected: limitAvailable = 900000 - 99000 = 801000
-	dashboardB := BuildDashboardData(db, "user-b", "ws-b")
+	dashboardB, err := BuildDashboardData(db, "user-b", "ws-b")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(dashboardB.Cards) != 1 {
 		t.Fatalf("ws-b expected 1 card, got %d", len(dashboardB.Cards))
 	}

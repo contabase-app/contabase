@@ -363,7 +363,13 @@ func TestDashboardShowsEveryAccountOfTheWorkspace(t *testing.T) {
 				`, fmt.Sprintf("acc-%03d", i), h.ws, fmt.Sprintf("Conta %03d", i), now, now)
 			}
 
-			data := BuildDashboardData(h.db, "icon-user", h.ws)
+			data, err := BuildDashboardData(h.db, "icon-user", h.ws)
+
+			if err != nil {
+
+				t.Fatal(err)
+
+			}
 			if len(data.Accounts) != total {
 				t.Fatalf("contas exibidas na Home = %d, want %d", len(data.Accounts), total)
 			}

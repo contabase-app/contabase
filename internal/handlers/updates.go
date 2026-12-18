@@ -83,7 +83,7 @@ func (h *ConfiguracoesHandler) HandleAdminUpdates(w http.ResponseWriter, r *http
 	}
 	data := ConfiguracoesData{
 		Title: "Atualizações", Section: "admin-updates", ActorRole: h.ActorRole,
-		CanManageGlobal: true, CanManageMembers: true, CanManageOps: true,
+		CanManageGlobal: true, CanManageMembers: true, CanManageOps: true, CanSchedulePayments: true,
 		CurrentWorkspace: h.WorkspaceID, Updates: result,
 		UpdatesCSRFToken:      h.UpdatesCSRFToken,
 		UpdatesLastCheck:      FormatAppTime(result.CheckedAt),

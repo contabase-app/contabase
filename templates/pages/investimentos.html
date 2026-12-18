@@ -236,11 +236,15 @@
                     <dl class="investment-account-evaluation-metrics">
                         <div><dt>Valor utilizado no Dashboard</dt><dd data-sensitive>{{.DashboardValue}}</dd></div>
                     </dl>
+                    {{if .CanConfigure}}
                     <details class="investment-account-config">
                         <summary>Configurar</summary>
                         {{template "investment-account-source-form" .}}
                         {{template "investment-account-coverage-revoke" .}}
                     </details>
+                    {{else}}
+                    <p class="investment-evaluation-readonly">A avaliação desta conta é somente leitura para o seu perfil.</p>
+                    {{end}}
                     {{else}}
                     <dl class="investment-account-evaluation-metrics">
                         <div><dt>Valor apresentado no Dashboard</dt><dd data-sensitive>{{.DashboardValue}}</dd></div>
@@ -249,7 +253,7 @@
                     <p class="investment-account-evaluation-note">{{.ActionNote}}</p>
                     {{if .Pending}}<ul class="investment-evaluation-pending">{{range .Pending}}<li>{{.}}</li>{{end}}</ul>{{end}}
                     {{if or .Applications .Pending .ResolveURL .CanConfirm .CanConfigure}}
-                        {{if and .Pending .ResolveURL (not .ExplicitFinancial)}}<a class="ui-btn ui-btn--primary ui-btn--sm" href="{{.ResolveURL}}">Resolver pendências</a>{{end}}
+                        {{if and .CanConfigure .Pending .ResolveURL (not .ExplicitFinancial)}}<a class="ui-btn ui-btn--primary ui-btn--sm" href="{{.ResolveURL}}">Resolver pendências</a>{{end}}
                         {{if .CanConfirm}}
                         <details class="investment-account-confirm">
                             <summary>Conferir e confirmar</summary>

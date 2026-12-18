@@ -76,7 +76,7 @@
             {{end}}
         </section>
         {{end}}
-        {{if and (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}
+        {{if and .CanWrite (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}
         <nav class="investment-actions" aria-label="Ações do investimento">
             <button type="button" class="ui-btn ui-btn--primary" data-investment-quick-action="atualizar-posicao" data-investment-open="investment-position-panel">Atualizar valor</button>
             {{if not .Detail.Investment.ArchivedAt}}<button type="button" class="ui-btn ui-btn--secondary" data-investment-quick-action="novo-aporte" data-investment-open="investment-purchase-panel">Novo aporte</button>{{end}}
@@ -152,7 +152,7 @@
                                 {{end}}
                             </dl>
                             {{if .Reversed}}<p class="investment-purchase-reversal-note">Estornada em {{.ReversalDate}}. O histórico da compra foi preservado e o valor não integra o total de compras em carteira.{{if .ReversalTransactionID}} <a class="underline" href="/transacoes/{{.ReversalTransactionID}}">Consultar transferência compensatória</a>.{{end}}</p>
-                            {{else if .ReversalCandidate}}<p class="investment-purchase-actions"><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-investment-reversal-open data-reversal-purchase-id="{{.ID}}" data-reversal-purchase-amount="{{.Value}}" data-reversal-purchase-label="{{.Date}}{{if .TransferID}} · Transferência automática{{else}} · Sem movimentação automática{{end}}">Estornar compra</button></p>
+                            {{else if and $.CanWrite .ReversalCandidate}}<p class="investment-purchase-actions"><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-investment-reversal-open data-reversal-purchase-id="{{.ID}}" data-reversal-purchase-amount="{{.Value}}" data-reversal-purchase-label="{{.Date}}{{if .TransferID}} · Transferência automática{{else}} · Sem movimentação automática{{end}}">Estornar compra</button></p>
                             {{end}}
                         </div>
                     </details>
@@ -191,6 +191,7 @@
             <div class="investment-information-note"><h3>Observações</h3><p>{{with .Detail.Investment.YieldNote}}{{.}}{{else}}Não informadas{{end}}</p></div>
         </section>
         {{template "investment-source-panel" .SourcePanel}}
+        {{if .CanWrite}}
         {{if and (eq .Detail.Investment.Status "ATIVA") (not .Cancelled)}}
         {{if not .Detail.Investment.ArchivedAt}}
         {{if .WithdrawalForm.Options}}
@@ -275,6 +276,7 @@
             </form>
             <div id="investment-reversal-preview" aria-live="polite">{{if .ReversalPreview}}{{template "investment-reversal-preview" .ReversalPreview}}{{end}}</div>
         </dialog>
+        {{end}}
         {{end}}
     </div>
 </main>

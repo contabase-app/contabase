@@ -62,10 +62,10 @@ Use sempre uma versão publicada no GitHub Releases.
 
 ## 2. Use o menu dos scripts de uma tag (fluxo legado)
 
-As etapas seguintes descrevem `scripts/install.sh` de um checkout completo, não o menu do Bootstrap. O exemplo da Beta 11 deve ser executado somente com a versão e os artefatos disponíveis para o método escolhido, sem alterar instalações existentes:
+As etapas seguintes descrevem `scripts/install.sh` de um checkout completo, não o menu do Bootstrap. O exemplo da Beta 12 deve ser executado somente com a versão e os artefatos disponíveis para o método escolhido, sem alterar instalações existentes:
 
 ```bash
-export CONTABASE_VERSION=v1.0.0-beta.11
+export CONTABASE_VERSION=v1.0.0-beta.12
 git clone --branch "$CONTABASE_VERSION" --depth 1 https://github.com/contabase-app/contabase.git contabase
 cd contabase
 chmod +x scripts/install.sh

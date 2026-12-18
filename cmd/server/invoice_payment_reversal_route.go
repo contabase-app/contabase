@@ -36,6 +36,7 @@ func invoicePaymentReversalRoute(
 		h := *base
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleReverseInvoicePayment(w, r)
 	})
 

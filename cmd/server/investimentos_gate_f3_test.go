@@ -95,12 +95,10 @@ func TestB7GateRecordCancellationZeroEffectAndReceipt(t *testing.T) {
 	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro/previa/extra", h.admin, b7GateCancellationPreviewForm("x"), true, true), http.StatusNotFound)
 
 	previewForm := b7GateCancellationPreviewForm("valor correto é R$ 100,00")
-	// RBAC: only ADMIN holds investments:write.
-	for _, user := range []string{"manager-user", "regular-user"} {
-		session := h.session(t, user, "workspace-rbac")
-		requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro/previa", session, previewForm, true, true), http.StatusForbidden)
-		requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro", session, url.Values{"request_id": {uuid.NewString()}, "reason": {"x"}}, true, true), http.StatusForbidden)
-	}
+	// RBAC: USER lacks investments:write; ADMIN and MANAGER hold it.
+	session := h.session(t, "regular-user", "workspace-rbac")
+	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro/previa", session, previewForm, true, true), http.StatusForbidden)
+	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro", session, url.Values{"request_id": {uuid.NewString()}, "reason": {"x"}}, true, true), http.StatusForbidden)
 	// CSRF on both POSTs; a missing token must not reach the writer.
 	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro/previa", h.admin, previewForm, false, true), http.StatusForbidden)
 	requireInvestimentosStatus(t, h.request(t, http.MethodPost, "/investimentos/"+id+"/cancelamento-registro", h.admin, url.Values{"request_id": {uuid.NewString()}, "reason": {"x"}}, false, true), http.StatusForbidden)

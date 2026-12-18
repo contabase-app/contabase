@@ -284,7 +284,7 @@ func buildDashboardV2DataFromSnapshot(ctx context.Context, tx *sql.Tx, userID, w
 		base.Limits = queryDashboardLimits(db, workspaceID, selectedMonth)
 	}
 
-	applyInvestmentDisplayPositions(ctx, tx, workspaceID, userID, appTime(now), &base)
+	applyInvestmentDisplayPositions(ctx, tx, workspaceID, appTime(now), &base)
 	data := DashboardPreviewData{
 		DashboardData:      base,
 		SelectedMonth:      selectedMonth.Format("2006-01"),
@@ -350,18 +350,13 @@ func (h *DashboardV2Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyInvestmentDisplayPositions replaces the financial value of each account
-// with the single effective evaluation used by the whole Dashboard. Health,
+// with the single effective evaluation used by the whole Dashboard. This
+// consolidated financial resolution deliberately does not depend on the
+// viewer's role or investments:read; authorization belongs to the route and
+// detailed investment surfaces, not to parity of Dashboard indicators. Health,
 // obligations, payments and every operational flow keep reading F1 unchanged.
-func applyInvestmentDisplayPositions(ctx context.Context, tx *sql.Tx, workspaceID, userID string, now time.Time, data *DashboardData) {
+func applyInvestmentDisplayPositions(ctx context.Context, tx *sql.Tx, workspaceID string, now time.Time, data *DashboardData) {
 	if data == nil || tx == nil || !features.FromEnv().Investments {
-		return
-	}
-	var role string
-	if err := tx.QueryRowContext(ctx, `SELECT role FROM workspace_members WHERE workspace_id=? AND user_id=?`, workspaceID, userID).Scan(&role); err != nil {
-		return
-	}
-	member := models.WorkspaceMember{Role: role}
-	if !models.HasPermission(&member, models.PermissionInvestmentsRead) {
 		return
 	}
 	evaluation, err := services.ResolveWorkspaceDisplayPositionsTx(ctx, tx, workspaceID, now)

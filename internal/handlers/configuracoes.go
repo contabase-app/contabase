@@ -72,6 +72,17 @@ type ConfiguracoesHandler struct {
 	SecureCookie bool
 }
 
+func (h *ConfiguracoesHandler) canInvestmentsRead() bool {
+	if h == nil {
+		return false
+	}
+	if h.CanInvestmentsRead {
+		return true
+	}
+	member := models.WorkspaceMember{Role: h.ActorRole}
+	return models.HasPermission(&member, models.PermissionInvestmentsRead)
+}
+
 func triggerWorkspaceColorsChanged(w http.ResponseWriter) {
 	w.Header().Set("HX-Trigger-After-Swap", "workspaceColorsChanged")
 }
@@ -98,9 +109,11 @@ type ConfiguracoesData struct {
 	FlashSuccess              string
 	ActorRole                 string
 	CanManageOps              bool
+	CanInvestmentsRead        bool
 	CanManageMembers          bool
 	CanManageGlobal           bool
 	CanManageWorkspaceProfile bool
+	CanSchedulePayments       bool
 	Categorias                []ConfigCategoryRow
 	CategoryTree              []*ConfigCategoryRow
 	CategoryIncomeMacros      []categorycontract.MacroGroup
@@ -2855,6 +2868,8 @@ func (h *ConfiguracoesHandler) newConfigData(section, errMsg, okMsg string) Conf
 		FlashSuccess:          okMsg,
 		ActorRole:             h.ActorRole,
 		CanManageOps:          h.ActorRole == models.RoleManager || h.ActorRole == models.RoleAdmin,
+		CanSchedulePayments:   h.ActorRole == models.RoleManager || h.ActorRole == models.RoleAdmin,
+		CanInvestmentsRead:    h.canInvestmentsRead(),
 		CanManageMembers:      h.ActorRole == models.RoleAdmin,
 		CanManageGlobal:       h.ActorRole == models.RoleAdmin,
 		CurrentWorkspace:      h.WorkspaceID,
@@ -2892,6 +2907,8 @@ func (h *ConfiguracoesHandler) loadConfigShellData(data *ConfiguracoesData) erro
 		return err
 	}
 	data.IsBusiness = normalizeWorkspaceType(workspaceTypeValue) == models.WorkspaceTypeBusiness
+	data.CanInvestmentsRead = h.canInvestmentsRead()
+	data.CanSchedulePayments = h.ActorRole == models.RoleManager || h.ActorRole == models.RoleAdmin
 	data.CanManageWorkspaceProfile = data.IsBusiness && h.CanConfigWrite
 	data.CategoryIncomeMacros = categoryMacroGroupsForTemplate(data.IsBusiness, models.CategoryTypeIncome)
 	data.CategoryExpenseMacros = categoryMacroGroupsForTemplate(data.IsBusiness, models.CategoryTypeExpense)
@@ -3056,6 +3073,7 @@ func (h *ConfiguracoesHandler) buildConfigData(section, errMsg, okMsg string) (C
 		FlashSuccess:              okMsg,
 		ActorRole:                 h.ActorRole,
 		CanManageOps:              h.ActorRole == models.RoleManager || h.ActorRole == models.RoleAdmin,
+		CanInvestmentsRead:        h.canInvestmentsRead(),
 		CanManageMembers:          h.ActorRole == models.RoleAdmin,
 		CanManageGlobal:           h.ActorRole == models.RoleAdmin,
 		CanManageWorkspaceProfile: workspaceType(h.DB, h.WorkspaceID) == models.WorkspaceTypeBusiness && h.CanConfigWrite,

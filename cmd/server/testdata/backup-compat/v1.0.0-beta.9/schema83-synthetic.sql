@@ -1,0 +1,2275 @@
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE users (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    email           TEXT NOT NULL UNIQUE,
+    password_hash   TEXT NOT NULL,
+    profile_photo_path TEXT NOT NULL DEFAULT '',
+    default_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'pending')),
+    activation_token_hash TEXT,
+    activation_expires_at INTEGER,
+    must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1)),
+    temporary_password_expires_at INTEGER,
+    totp_enabled    INTEGER NOT NULL DEFAULT 0 CHECK (totp_enabled IN (0, 1)),
+    totp_secret_enc TEXT,
+    totp_backup_codes TEXT NOT NULL DEFAULT '[]',
+    totp_enabled_at INTEGER,
+    totp_last_used_step INTEGER NOT NULL DEFAULT -1,
+    last_notifications_clear_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at      INTEGER NOT NULL DEFAULT 0,
+    deleted_reason  TEXT,
+    created_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at      INTEGER NOT NULL DEFAULT (unixepoch())
+);
+INSERT INTO users VALUES('09361a1f-fefb-4b85-b9fa-31b259fc97d2','Synthetic Admin','admin@synthetic.test','$2a$10$Su0gIWl4HqjhfjKUChdWaeMukepvduGuW2UbIGatXXIK0n/1r.zFu','',NULL,'active',NULL,NULL,0,NULL,0,NULL,'[]',NULL,-1,0,0,NULL,1797545774,1797545774);
+INSERT INTO users VALUES('synth-user-2','Synthetic Manager','manager@synthetic.test','$2a$10$Su0gIWl4HqjhfjKUChdWaeMukepvduGuW2UbIGatXXIK0n/1r.zFu','',NULL,'active',NULL,NULL,0,NULL,0,NULL,'[]',NULL,-1,0,0,NULL,1770000000,1770000000);
+CREATE TABLE workspaces (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    type         TEXT NOT NULL DEFAULT 'personal' CHECK (type IN ('personal', 'business')),
+    theme_token  TEXT NOT NULL DEFAULT 'violeta',
+    company_name   TEXT,
+    cnpj_cpf       TEXT,
+    address        TEXT,
+    phone          TEXT,
+    logo_light_url TEXT,
+    logo_dark_url  TEXT,
+    smtp_host      TEXT,
+    smtp_port      INTEGER NOT NULL DEFAULT 587,
+    smtp_user      TEXT,
+    smtp_pass      TEXT,
+    notification_email TEXT,
+    email_preferences TEXT NOT NULL DEFAULT '[]',
+	monthly_income_reference INTEGER CHECK (monthly_income_reference IS NULL OR monthly_income_reference >= 0),
+	monthly_total_cost_reference INTEGER CHECK (monthly_total_cost_reference IS NULL OR monthly_total_cost_reference >= 0),
+	monthly_essential_cost_reference INTEGER CHECK (monthly_essential_cost_reference IS NULL OR monthly_essential_cost_reference >= 0),
+    created_at     INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at     INTEGER NOT NULL DEFAULT (unixepoch())
+);
+INSERT INTO workspaces VALUES('3667d386-fed4-4a27-b785-eaea15636461','Espaço Synthetic','Workspace inicial','personal','violeta',NULL,NULL,NULL,NULL,NULL,NULL,NULL,587,NULL,NULL,NULL,'[]',NULL,NULL,NULL,1797545774,1797545774);
+INSERT INTO workspaces VALUES('synth-ws-biz','Synthetic Business','Synthetic business workspace','business','azul','Synthetic Ltda',NULL,NULL,NULL,NULL,NULL,NULL,587,NULL,NULL,NULL,'[]',NULL,NULL,NULL,1770000000,1770000000);
+CREATE TABLE workspace_members (
+    workspace_id TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    role         TEXT NOT NULL DEFAULT 'USER' CHECK (role IN ('ADMIN', 'MANAGER', 'USER')),
+    custom_permissions TEXT NOT NULL DEFAULT '[]',
+    joined_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (workspace_id, user_id),
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id)      REFERENCES users(id)      ON DELETE CASCADE
+);
+INSERT INTO workspace_members VALUES('3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','ADMIN','[]',1797545774);
+INSERT INTO workspace_members VALUES('synth-ws-biz','09361a1f-fefb-4b85-b9fa-31b259fc97d2','ADMIN','[]',1770000000);
+INSERT INTO workspace_members VALUES('synth-ws-biz','synth-user-2','MANAGER','[]',1770000000);
+INSERT INTO workspace_members VALUES('3667d386-fed4-4a27-b785-eaea15636461','synth-user-2','USER','[]',1770000000);
+CREATE TABLE user_notification_dismissals (
+    user_id       TEXT NOT NULL,
+    workspace_id  TEXT NOT NULL,
+    notification_key TEXT NOT NULL,
+    dismissed_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (user_id, workspace_id, notification_key),
+    FOREIGN KEY (user_id)      REFERENCES users(id)      ON DELETE CASCADE,
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+);
+CREATE TABLE sessions (
+    id                 TEXT PRIMARY KEY,
+    user_id            TEXT NOT NULL,
+    workspace_id       TEXT NOT NULL,
+    token_hash         TEXT NOT NULL UNIQUE,
+    expires_at         INTEGER NOT NULL,
+    revoked_at         INTEGER,
+    created_at         INTEGER NOT NULL DEFAULT (unixepoch()),
+    reauthenticated_at INTEGER NOT NULL DEFAULT 0, is_remember INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+);
+INSERT INTO sessions VALUES('5f982ab9-2a95-45fa-9523-b7418a610e0d','09361a1f-fefb-4b85-b9fa-31b259fc97d2','3667d386-fed4-4a27-b785-eaea15636461','50e546c6d5a47e50b65158e3ea76f251d798dd0b35cec63b2fe41c43177db64e',1797632174,NULL,1797545774,1797545774,0);
+INSERT INTO sessions VALUES('da165609-8719-4f96-afd3-296bd2d42b94','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-ws-biz','0f17f18cd72bed6a5f3aaba534af20e41eb307ab7c110be65bbb51db90855b6a',1800137775,NULL,1797545775,1797545775,1);
+CREATE TABLE pre_auth_sessions (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    method       TEXT NOT NULL CHECK (method IN ('TOTP')),
+    expires_at   INTEGER NOT NULL,
+    consumed_at  INTEGER,
+    created_at   INTEGER NOT NULL DEFAULT (unixepoch()), remember_me INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE mfa_setup_challenges (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    secret_enc   TEXT NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    consumed_at  INTEGER,
+    created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE auth_audit_events (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT,
+    workspace_id  TEXT,
+    event_type    TEXT NOT NULL,
+    ip            TEXT NOT NULL DEFAULT '',
+    user_agent    TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL
+);
+INSERT INTO auth_audit_events VALUES('7e554205-de6d-45e1-adcf-f36bfb8c9d63','09361a1f-fefb-4b85-b9fa-31b259fc97d2',NULL,'LOGIN_SUCCESS','127.0.0.1','Python-urllib/3.14','{"method":"password"}',1797545775);
+CREATE TABLE auth_lockouts (
+    user_id               TEXT PRIMARY KEY,
+    failed_password_count INTEGER NOT NULL DEFAULT 0 CHECK (failed_password_count >= 0),
+    failed_2fa_count      INTEGER NOT NULL DEFAULT 0 CHECK (failed_2fa_count >= 0),
+    first_failed_at       INTEGER NOT NULL DEFAULT 0,
+    last_failed_at        INTEGER NOT NULL DEFAULT 0,
+    locked_until          INTEGER NOT NULL DEFAULT 0,
+    lock_reason           TEXT NOT NULL DEFAULT '' CHECK (lock_reason IN ('', 'password', 'totp')),
+    updated_at            INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE security_logs (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT,
+    user_id      TEXT,
+    event_type   TEXT NOT NULL,
+    severity     TEXT NOT NULL,
+    ip_address   TEXT NOT NULL DEFAULT '',
+    user_agent   TEXT NOT NULL DEFAULT '',
+    metadata     TEXT NOT NULL DEFAULT '{}',
+    created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+INSERT INTO security_logs VALUES('b87842e0-3703-43e1-b7d4-52d6794cf4de','synth-ws-biz','09361a1f-fefb-4b85-b9fa-31b259fc97d2','backup.export.started','INFO','127.0.0.1','Python-urllib/3.14','{"operation_id":"b87842e0-3703-43e1-b7d4-52d6794cf4de","generation_id":"6fb01d48-614f-43fb-a847-c41b0a758bce","actor_user_id":"09361a1f-fefb-4b85-b9fa-31b259fc97d2","workspace_id":"synth-ws-biz","event":"backup.export.started","state":"authorized","timestamp_utc":"2026-12-17T22:16:15.073587Z","bytes_written":0,"client_receipt_confirmed":false}',1797545775);
+CREATE TABLE user_notifications (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    workspace_id TEXT,
+    title      TEXT NOT NULL DEFAULT '',
+    message    TEXT NOT NULL DEFAULT '',
+    type       TEXT NOT NULL DEFAULT '',
+    dedupe_key TEXT,
+    is_read    INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+INSERT INTO user_notifications VALUES('synth-notif','09361a1f-fefb-4b85-b9fa-31b259fc97d2','3667d386-fed4-4a27-b785-eaea15636461','Notificacao sintetica','Mensagem sintetica','info',NULL,0,1770000000);
+CREATE TABLE credit_cards (
+    id                          TEXT PRIMARY KEY,
+    account_id                  TEXT    NOT NULL UNIQUE,
+    closing_day                 INTEGER NOT NULL CHECK (closing_day BETWEEN 1 AND 31),
+    due_day                     INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    credit_limit                INTEGER NOT NULL DEFAULT 0,
+    default_payment_account_id  TEXT,
+    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+);
+INSERT INTO credit_cards VALUES('synth-card','synth-acc-card',5,12,500000,'synth-acc-check');
+CREATE TABLE invoices (
+    id            TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    reference     TEXT NOT NULL,
+    closing_date  INTEGER NOT NULL,
+    due_date      INTEGER NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'CLOSED', 'PAID')),
+    paid_at       INTEGER,
+    paid_amount   INTEGER,
+    created_at    INTEGER NOT NULL DEFAULT (unixepoch()), closing_date_civil TEXT, due_date_civil TEXT,
+    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+    UNIQUE (account_id, reference)
+);
+INSERT INTO invoices VALUES('synth-invoice','synth-acc-card','2026-03',1772400000,1773000000,'PAID',1773100000,30000,1770000000,'2026-03-02','2026-03-09');
+CREATE TABLE recurring_series (
+    id                TEXT PRIMARY KEY,
+    workspace_id      TEXT NOT NULL,
+    user_id           TEXT,
+    active            INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    total_occurrences INTEGER,
+    created_at        INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at        INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id)      REFERENCES users(id)      ON DELETE SET NULL
+);
+INSERT INTO recurring_series VALUES('synth-series','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2',1,12,1770000000,1770000000);
+CREATE TABLE recurring_rules (
+    id                      TEXT PRIMARY KEY,
+    workspace_id            TEXT    NOT NULL,
+    user_id                 TEXT    NOT NULL,
+    account_id              TEXT    NOT NULL,
+    destination_account_id  TEXT,
+    category_id             TEXT,
+    type                    TEXT    NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'TRANSFER')),
+    amount                  INTEGER NOT NULL CHECK (amount > 0),
+    description             TEXT    NOT NULL DEFAULT '',
+    start_date              INTEGER NOT NULL,
+    frequency               TEXT    NOT NULL CHECK (frequency IN ('DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'BIMONTHLY', 'QUARTERLY', 'SEMIANNUAL', 'ANNUAL')),
+    default_payment_status  TEXT    NOT NULL DEFAULT 'PENDING' CHECK (default_payment_status IN ('PAID', 'PENDING')),
+    active                  INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    total_occurrences       INTEGER,
+    series_id               TEXT,
+    parent_rule_id          TEXT,
+    effective_start_sequence INTEGER NOT NULL DEFAULT 1,
+    effective_end_sequence  INTEGER,
+    starts_at               INTEGER,
+    end_date                INTEGER,
+    contact_id              TEXT,
+    due_date_policy         TEXT,
+    due_date_offset_days    INTEGER,
+    generated_until         INTEGER,
+    created_at              INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at              INTEGER NOT NULL DEFAULT (unixepoch()), start_date_civil TEXT, starts_at_civil TEXT, end_date_civil TEXT, generated_until_civil TEXT,
+    FOREIGN KEY (workspace_id)           REFERENCES workspaces(id)  ON DELETE CASCADE,
+    FOREIGN KEY (user_id)                REFERENCES users(id)       ON DELETE RESTRICT,
+    FOREIGN KEY (account_id)             REFERENCES accounts(id)    ON DELETE RESTRICT,
+    FOREIGN KEY (destination_account_id) REFERENCES accounts(id)    ON DELETE SET NULL,
+    FOREIGN KEY (category_id)            REFERENCES categories(id)  ON DELETE SET NULL,
+    FOREIGN KEY (series_id)              REFERENCES recurring_series(id) ON DELETE SET NULL,
+    FOREIGN KEY (parent_rule_id)         REFERENCES recurring_rules(id)  ON DELETE SET NULL,
+    FOREIGN KEY (contact_id)             REFERENCES contacts(id)         ON DELETE SET NULL
+);
+INSERT INTO recurring_rules VALUES('synth-rule','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp','EXPENSE',15000,'Recorrencia sintetica',1772323200,'MONTHLY','PENDING',1,12,'synth-series',NULL,1,NULL,NULL,NULL,NULL,NULL,NULL,1836907200,1770000000,1797545774,'2026-03-01',NULL,NULL,'2028-03-17');
+CREATE TABLE recurring_materialization_state (
+    workspace_id       TEXT PRIMARY KEY,
+    materialized_until INTEGER NOT NULL DEFAULT 0,
+    last_attempt_at    INTEGER NOT NULL DEFAULT 0,
+    last_success_at    INTEGER NOT NULL DEFAULT 0,
+    last_error         TEXT,
+    status             TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle', 'running', 'error')),
+    locked_until       INTEGER NOT NULL DEFAULT 0,
+    lock_owner         TEXT,
+    created_at         INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at         INTEGER NOT NULL DEFAULT (unixepoch()), materialized_until_civil TEXT,
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+);
+INSERT INTO recurring_materialization_state VALUES('3667d386-fed4-4a27-b785-eaea15636461',1836907200,1797545774,1797545774,NULL,'idle',0,NULL,1770000000,1797545774,'2028-03-17');
+CREATE TABLE recurring_occurrence_skips (
+    workspace_id          TEXT    NOT NULL,
+    series_id             TEXT    NOT NULL,
+    recurrence_sequence   INTEGER NOT NULL CHECK (recurrence_sequence > 0),
+    original_transaction_id TEXT,
+    reason                TEXT    NOT NULL CHECK (reason IN ('single_delete')),
+    deleted_by            TEXT,
+    deleted_at            INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, series_id, recurrence_sequence)
+);
+CREATE TABLE contacts (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    custom_client_id TEXT,
+    name         TEXT NOT NULL,
+    document     TEXT NOT NULL DEFAULT '',
+    type         TEXT NOT NULL CHECK (type IN ('client', 'vendor')),
+    email        TEXT NOT NULL DEFAULT '',
+    phone        TEXT NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+    UNIQUE (workspace_id, custom_client_id)
+);
+INSERT INTO contacts VALUES('synth-contact','3667d386-fed4-4a27-b785-eaea15636461',NULL,'Fornecedor Sintetico','00000000000','vendor','vendor@synthetic.test','0000',1770000000);
+CREATE TABLE transactions (
+    id                      TEXT PRIMARY KEY,
+    workspace_id            TEXT    NOT NULL,
+    user_id                 TEXT    NOT NULL,
+    account_id              TEXT    NOT NULL,
+    destination_account_id  TEXT,
+    category_id             TEXT,
+    invoice_id              TEXT,
+    invoice_override_id     TEXT,
+    type                    TEXT    NOT NULL CHECK (type IN ('EXPENSE', 'INCOME', 'TRANSFER')),
+    amount                  INTEGER NOT NULL CHECK (amount > 0),
+    date                    INTEGER NOT NULL,
+    description             TEXT    NOT NULL DEFAULT '',
+    notes                   TEXT    NOT NULL DEFAULT '',
+    attachment_path         TEXT    NOT NULL DEFAULT '',
+    installment_number      INTEGER NOT NULL DEFAULT 1,
+    total_installments      INTEGER NOT NULL DEFAULT 1,
+    parent_id               TEXT,
+    recurring_rule_id       TEXT,
+    recurrence_sequence     INTEGER,
+    series_id               TEXT,
+    is_recurring_exception  INTEGER NOT NULL DEFAULT 0 CHECK (is_recurring_exception IN (0, 1)),
+    recurring_exception_reason TEXT,
+    -- LEGADO INATIVO: manter somente para compatibilidade e backfill da migration v11.
+    -- @deprecated v20: use 'status' column exclusively.
+    payment_status          TEXT    NOT NULL DEFAULT 'PAID' CHECK (payment_status IN ('PAID', 'PENDING')),
+    status                  TEXT    NOT NULL DEFAULT 'paid' CHECK (status IN ('paid', 'pending')),
+    due_date                INTEGER,
+    paid_at                 INTEGER,
+    scheduled_payment_at    INTEGER,
+    scheduled_payment_created_by TEXT,
+    scheduled_payment_executed_at INTEGER,
+    contact_id              TEXT REFERENCES contacts(id) ON DELETE RESTRICT,
+    created_at              INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at              INTEGER NOT NULL DEFAULT (unixepoch()), date_civil TEXT, due_date_civil TEXT, paid_date_civil TEXT, scheduled_payment_date_civil TEXT, effect_mode TEXT NOT NULL DEFAULT 'STANDARD' CHECK(effect_mode IN ('STANDARD','CLASSIFICATION_ONLY')),
+    FOREIGN KEY (workspace_id)           REFERENCES workspaces(id)  ON DELETE CASCADE,
+    FOREIGN KEY (user_id)                REFERENCES users(id)       ON DELETE RESTRICT,
+    FOREIGN KEY (account_id)             REFERENCES accounts(id)    ON DELETE RESTRICT,
+    FOREIGN KEY (destination_account_id) REFERENCES accounts(id)    ON DELETE SET NULL,
+    FOREIGN KEY (category_id)            REFERENCES categories(id)  ON DELETE SET NULL,
+    FOREIGN KEY (invoice_id)             REFERENCES invoices(id)    ON DELETE SET NULL,
+    FOREIGN KEY (invoice_override_id)    REFERENCES invoices(id)    ON DELETE SET NULL,
+    FOREIGN KEY (parent_id)              REFERENCES transactions(id) ON DELETE SET NULL,
+    FOREIGN KEY (recurring_rule_id)      REFERENCES recurring_rules(id) ON DELETE SET NULL,
+    FOREIGN KEY (series_id)              REFERENCES recurring_series(id) ON DELETE SET NULL
+);
+INSERT INTO transactions VALUES('synth-tx-income','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-inc',NULL,NULL,'INCOME',500000,1772323200,'Receita sintetica','','',0,1,NULL,NULL,NULL,NULL,0,NULL,'PAID','paid',NULL,1772323200,NULL,NULL,NULL,NULL,1770000000,1770000000,'2026-03-01',NULL,'2013',NULL,'STANDARD');
+INSERT INTO transactions VALUES('synth-tx-expense','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',12345,1772323200,'Despesa sintetica','','attachments/synthetic-receipt.png',0,1,NULL,NULL,NULL,NULL,0,NULL,'PAID','paid',NULL,1772323200,NULL,NULL,NULL,NULL,1770000000,1770000000,'2026-03-01',NULL,'2013',NULL,'STANDARD');
+INSERT INTO transactions VALUES('synth-tx-transfer','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check','synth-acc-sav',NULL,NULL,NULL,'TRANSFER',25000,1772323200,'Transferencia sintetica','','',0,1,NULL,NULL,NULL,NULL,0,NULL,'PAID','paid',NULL,1772323200,NULL,NULL,NULL,NULL,1770000000,1770000000,'2026-03-01',NULL,'2013',NULL,'STANDARD');
+INSERT INTO transactions VALUES('synth-tx-pending','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',4000,1772323200,'Despesa pendente sintetica','','',0,1,NULL,NULL,NULL,NULL,0,NULL,'PENDING','pending',1773000000,NULL,NULL,NULL,NULL,NULL,1770000000,1770000000,'2026-03-01','2013',NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('synth-tx-card','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-card',NULL,'synth-cat-exp','synth-invoice',NULL,'EXPENSE',30000,1772323200,'Compra cartao sintetica','','',0,1,NULL,NULL,NULL,NULL,0,NULL,'PAID','paid',NULL,1772323200,NULL,NULL,NULL,NULL,1770000000,1770000000,'2026-03-01',NULL,'2013',NULL,'STANDARD');
+INSERT INTO transactions VALUES('synth-tx-installment','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',3000,1772323200,'Parcela sintetica','','',1,3,NULL,NULL,NULL,NULL,0,NULL,'PAID','paid',NULL,1772323200,NULL,NULL,NULL,NULL,1770000000,1770000000,'2026-03-01',NULL,'2013',NULL,'STANDARD');
+INSERT INTO transactions VALUES('c0fe1063-63bb-4c1f-9d0b-7e0fafcf1f94','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1772366400,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',1,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-03-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('45228fd6-69fd-4518-94a4-4a3e1a2edf7f','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1775044800,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',2,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-04-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('7555e0f4-d1db-4eaf-bd65-f597d3eed164','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1777636800,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',3,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-05-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('0233be70-a4e0-41fb-a15e-1c2d820bf295','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1780315200,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',4,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-06-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('284bdd46-f5ba-4b1b-b998-5724eddfaa2b','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1782907200,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',5,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-07-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('e5ea45df-30f5-4bb7-9a95-425a075d2a37','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1785585600,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',6,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-08-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('e3ae2c84-3b3f-46b9-9c0f-2724cee7aae7','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1788264000,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',7,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-09-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('3bf737a9-8e7b-4a13-8af3-b2714993c950','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1790856000,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',8,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-10-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('bc73c140-0ad6-48f0-b699-45fbca17f3f1','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1793534400,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',9,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-11-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('1785bd17-1773-4878-9082-33607958af15','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1796126400,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',10,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2026-12-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('a81efc04-6afc-4fc8-adaf-fc90b4a914b6','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1798804800,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',11,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2027-01-01',NULL,NULL,NULL,'STANDARD');
+INSERT INTO transactions VALUES('b4526a20-f42d-4a9b-a223-1bb561137c48','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','synth-acc-check',NULL,'synth-cat-exp',NULL,NULL,'EXPENSE',15000,1801483200,'Recorrencia sintetica','','',1,1,NULL,'synth-rule',12,'synth-series',0,NULL,'PAID','pending',NULL,NULL,NULL,NULL,NULL,NULL,1797545774,1797545774,'2027-02-01',NULL,NULL,NULL,'STANDARD');
+CREATE TABLE cost_limits (
+    id                 TEXT PRIMARY KEY,
+    workspace_id       TEXT    NOT NULL,
+    category_id        TEXT    NOT NULL,
+    max_amount_monthly INTEGER NOT NULL CHECK (max_amount_monthly > 0),
+    alert_threshold    INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), icon_key TEXT,
+    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id)  REFERENCES categories(id) ON DELETE CASCADE,
+    UNIQUE (workspace_id, category_id)
+);
+INSERT INTO cost_limits VALUES('synth-limit','3667d386-fed4-4a27-b785-eaea15636461','synth-cat-exp',100000,80,1770000000,1770000000,NULL);
+CREATE TABLE transaction_status_history (
+    id              TEXT PRIMARY KEY,
+    transaction_id  TEXT NOT NULL,
+    workspace_id    TEXT NOT NULL,
+    user_id         TEXT NOT NULL,
+    previous_status TEXT,
+    new_status      TEXT,
+    previous_paid_at INTEGER,
+    new_paid_at     INTEGER,
+    source          TEXT NOT NULL DEFAULT 'manual',
+    created_at      INTEGER NOT NULL
+);
+INSERT INTO transaction_status_history VALUES('synth-tsh','synth-tx-pending','3667d386-fed4-4a27-b785-eaea15636461','09361a1f-fefb-4b85-b9fa-31b259fc97d2','paid','pending',NULL,NULL,'manual',1770000000);
+CREATE TABLE schema_migrations (
+		version INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		applied_at INTEGER NOT NULL DEFAULT (unixepoch())
+	);
+INSERT INTO schema_migrations VALUES(1,'baseline_recurrence_and_indexes',1797545774);
+INSERT INTO schema_migrations VALUES(2,'transactions_recurrence_columns',1797545774);
+INSERT INTO schema_migrations VALUES(3,'users_categories_notifications_additions',1797545774);
+INSERT INTO schema_migrations VALUES(4,'sessions_table_for_auth',1797545774);
+INSERT INTO schema_migrations VALUES(5,'auth_hardening_status_activation_and_session_workspace',1797545774);
+INSERT INTO schema_migrations VALUES(6,'users_profile_photo_path',1797545774);
+INSERT INTO schema_migrations VALUES(7,'categories_macro_group',1797545774);
+INSERT INTO schema_migrations VALUES(8,'categories_parent_and_nullable_macro_group',1797545774);
+INSERT INTO schema_migrations VALUES(9,'users_default_workspace_id',1797545774);
+INSERT INTO schema_migrations VALUES(10,'security_2fa_preauth_and_auth_audit',1797545774);
+INSERT INTO schema_migrations VALUES(11,'b2b_workspaces_contacts_and_transaction_status',1797545774);
+INSERT INTO schema_migrations VALUES(12,'categories_macro_group_free_text',1797545774);
+INSERT INTO schema_migrations VALUES(13,'contacts_custom_client_id_unique',1797545774);
+INSERT INTO schema_migrations VALUES(14,'accounts_provider_slug_and_color',1797545774);
+INSERT INTO schema_migrations VALUES(15,'workspaces_theme_token',1797545774);
+INSERT INTO schema_migrations VALUES(16,'workspace_members_custom_permissions',1797545774);
+INSERT INTO schema_migrations VALUES(17,'workspaces_logo_columns_and_security_logs',1797545774);
+INSERT INTO schema_migrations VALUES(18,'workspaces_smtp_and_alert_preferences',1797545774);
+INSERT INTO schema_migrations VALUES(19,'user_notifications_for_security_alerts',1797545774);
+INSERT INTO schema_migrations VALUES(20,'transaction_engine_hardening_indexes',1797545774);
+INSERT INTO schema_migrations VALUES(21,'recurring_rules_total_occurrences',1797545774);
+INSERT INTO schema_migrations VALUES(22,'invoices_reference_by_due_date',1797545774);
+INSERT INTO schema_migrations VALUES(23,'credit_card_transactions_invoice_backfill',1797545774);
+INSERT INTO schema_migrations VALUES(24,'transactions_recurring_unique_duplicate_prevention',1797545774);
+INSERT INTO schema_migrations VALUES(25,'transactions_recurring_drop_unique_index',1797545774);
+INSERT INTO schema_migrations VALUES(26,'cost_limits_alert_threshold',1797545774);
+INSERT INTO schema_migrations VALUES(27,'cost_limits_timestamps',1797545774);
+INSERT INTO schema_migrations VALUES(28,'workspace_members_custom_permissions_registry_guard',1797545774);
+INSERT INTO schema_migrations VALUES(29,'boxes_target_date',1797545774);
+INSERT INTO schema_migrations VALUES(30,'box_virtual_ledger_release_events',1797545774);
+INSERT INTO schema_migrations VALUES(31,'box_virtual_ledger_consume_reversal_audit_fields',1797545774);
+INSERT INTO schema_migrations VALUES(32,'boxes_monthly_yield_rate',1797545774);
+INSERT INTO schema_migrations VALUES(33,'sessions_remember_me_flags',1797545774);
+INSERT INTO schema_migrations VALUES(34,'user_notifications_workspace_isolation',1797545774);
+INSERT INTO schema_migrations VALUES(35,'accounts_icon_and_wallet_type',1797545774);
+INSERT INTO schema_migrations VALUES(36,'accounts_archived_at',1797545774);
+INSERT INTO schema_migrations VALUES(37,'auth_lockouts',1797545774);
+INSERT INTO schema_migrations VALUES(38,'temporary_password_recovery',1797545774);
+INSERT INTO schema_migrations VALUES(39,'invoice_payments_schema',1797545774);
+INSERT INTO schema_migrations VALUES(40,'accounts_sort_order',1797545774);
+INSERT INTO schema_migrations VALUES(41,'boxes_nullable_category',1797545774);
+INSERT INTO schema_migrations VALUES(42,'add_users_deleted_columns',1797545774);
+INSERT INTO schema_migrations VALUES(43,'add_transactions_paid_at',1797545774);
+INSERT INTO schema_migrations VALUES(44,'add_transaction_status_history',1797545774);
+INSERT INTO schema_migrations VALUES(45,'credit_cards_default_payment_account',1797545774);
+INSERT INTO schema_migrations VALUES(46,'scheduled_transaction_payments',1797545774);
+INSERT INTO schema_migrations VALUES(47,'notification_dedupe_key',1797545774);
+INSERT INTO schema_migrations VALUES(48,'transaction_status_history_source',1797545774);
+INSERT INTO schema_migrations VALUES(49,'business_canonical_categories_repair',1797545774);
+INSERT INTO schema_migrations VALUES(50,'recurring_series_versioning_base',1797545774);
+INSERT INTO schema_migrations VALUES(51,'recurring_materialization_state',1797545774);
+INSERT INTO schema_migrations VALUES(52,'civil_date_columns',1797545774);
+INSERT INTO schema_migrations VALUES(53,'recurring_rules_active_leaf_invariant',1797545774);
+INSERT INTO schema_migrations VALUES(54,'recurring_occurrence_skips',1797545774);
+INSERT INTO schema_migrations VALUES(55,'box_monthly_recharge_identity',1797545774);
+INSERT INTO schema_migrations VALUES(56,'box_contribution_lifecycle',1797545774);
+INSERT INTO schema_migrations VALUES(57,'workspace_monthly_planning_references',1797545774);
+INSERT INTO schema_migrations VALUES(58,'invoice_payment_reversal_identity',1797545774);
+INSERT INTO schema_migrations VALUES(59,'recurring_occurrence_blocks',1797545774);
+INSERT INTO schema_migrations VALUES(60,'transaction_refunds',1797545774);
+INSERT INTO schema_migrations VALUES(61,'invoice_general_refunds',1797545774);
+INSERT INTO schema_migrations VALUES(62,'auth_mfa_step_up_and_totp_replay_protection',1797545774);
+INSERT INTO schema_migrations VALUES(63,'session_recent_reauthentication',1797545774);
+INSERT INTO schema_migrations VALUES(64,'account_balance_adjustments',1797545774);
+INSERT INTO schema_migrations VALUES(65,'investments_and_valuations',1797545774);
+INSERT INTO schema_migrations VALUES(66,'icon_keys_for_categories_limits_and_boxes',1797545774);
+INSERT INTO schema_migrations VALUES(67,'transaction_refund_invariants',1797545774);
+INSERT INTO schema_migrations VALUES(68,'transaction_refund_parent_hardening',1797545774);
+INSERT INTO schema_migrations VALUES(70,'investment_purchases',1797545774);
+INSERT INTO schema_migrations VALUES(71,'investment_withdrawals',1797545774);
+INSERT INTO schema_migrations VALUES(72,'investment_reference_revisions',1797545774);
+INSERT INTO schema_migrations VALUES(73,'investment_financial_integration',1797545774);
+INSERT INTO schema_migrations VALUES(74,'investment_settlements',1797545774);
+INSERT INTO schema_migrations VALUES(75,'investment_settlement_financial',1797545774);
+INSERT INTO schema_migrations VALUES(76,'investment_result_classification',1797545774);
+INSERT INTO schema_migrations VALUES(77,'investment_adoption_confirmation',1797545774);
+INSERT INTO schema_migrations VALUES(79,'investment_cancellation',1797545774);
+INSERT INTO schema_migrations VALUES(80,'investment_purchase_reversal',1797545774);
+INSERT INTO schema_migrations VALUES(81,'investment_record_cancellation',1797545774);
+INSERT INTO schema_migrations VALUES(82,'investment_purchase_reversal_operability',1797545774);
+INSERT INTO schema_migrations VALUES(83,'reserve_physical_removal',1797545774);
+CREATE TABLE IF NOT EXISTS "categories" (
+				id           TEXT PRIMARY KEY,
+				workspace_id TEXT NOT NULL,
+				name         TEXT NOT NULL,
+				icon         TEXT NOT NULL DEFAULT 'tag',
+				color        TEXT NOT NULL DEFAULT '#6b7280',
+				type         TEXT NOT NULL CHECK (type IN ('EXPENSE', 'INCOME')),
+				macro_group  TEXT,
+				parent_id    TEXT,
+				is_fixed     INTEGER NOT NULL DEFAULT 0 CHECK (is_fixed IN (0, 1)),
+				created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+				FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+				FOREIGN KEY (parent_id) REFERENCES "categories"(id) ON DELETE CASCADE
+			);
+INSERT INTO categories VALUES('6e509336-8721-4371-946d-9aac5bc23af7','3667d386-fed4-4a27-b785-eaea15636461','Trabalho e Renda','briefcase','#6b7280','INCOME','Receitas',NULL,0,1797545774);
+INSERT INTO categories VALUES('994fd569-4462-4608-aafe-145a439c8606','3667d386-fed4-4a27-b785-eaea15636461','Salário','circle-dollar-sign','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('f86aa85f-e7eb-40e3-8a8c-ad739446d02b','3667d386-fed4-4a27-b785-eaea15636461','Pró-labore','wallet','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('73c65b6d-c9e8-4540-adec-4b6bc91c3aee','3667d386-fed4-4a27-b785-eaea15636461','Freelance','users','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('a4316737-9f8d-4ac2-9e1b-faf91e6c15da','3667d386-fed4-4a27-b785-eaea15636461','Comissão','trending-up','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('e226e808-54c1-43b0-809a-616bb2242e4b','3667d386-fed4-4a27-b785-eaea15636461','Bônus','hand-coins','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('d18f9fd4-b931-488e-a426-e2099ced8532','3667d386-fed4-4a27-b785-eaea15636461','13º salário','circle-dollar-sign','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('3f9e587e-d51d-44f5-bd1a-e5b6af3f1b04','3667d386-fed4-4a27-b785-eaea15636461','Reembolso recebido','repeat','#6b7280','INCOME','Receitas','6e509336-8721-4371-946d-9aac5bc23af7',0,1797545774);
+INSERT INTO categories VALUES('7c5b927c-7b21-464c-a90f-e6e34f52d308','3667d386-fed4-4a27-b785-eaea15636461','Rendimentos','trending-up','#6b7280','INCOME','Receitas',NULL,0,1797545774);
+INSERT INTO categories VALUES('56e72065-8288-4a6e-8bd3-703fd3ef6022','3667d386-fed4-4a27-b785-eaea15636461','Juros','percent','#6b7280','INCOME','Receitas','7c5b927c-7b21-464c-a90f-e6e34f52d308',0,1797545774);
+INSERT INTO categories VALUES('fa105223-535a-4f23-9aa5-d34d8e24e17a','3667d386-fed4-4a27-b785-eaea15636461','Dividendos','hand-coins','#6b7280','INCOME','Receitas','7c5b927c-7b21-464c-a90f-e6e34f52d308',0,1797545774);
+INSERT INTO categories VALUES('c9716b4f-600b-4639-bf6e-e0b0d3f11830','3667d386-fed4-4a27-b785-eaea15636461','Rendimentos de investimentos','chart-line','#6b7280','INCOME','Receitas','7c5b927c-7b21-464c-a90f-e6e34f52d308',0,1797545774);
+INSERT INTO categories VALUES('5db2e152-3c21-4ff1-b78f-4f22cb6797e3','3667d386-fed4-4a27-b785-eaea15636461','Cashback','coins','#6b7280','INCOME','Receitas','7c5b927c-7b21-464c-a90f-e6e34f52d308',0,1797545774);
+INSERT INTO categories VALUES('391927d6-51df-4e69-a31e-ffee9cc24988','3667d386-fed4-4a27-b785-eaea15636461','Aluguel recebido','house','#6b7280','INCOME','Receitas','7c5b927c-7b21-464c-a90f-e6e34f52d308',0,1797545774);
+INSERT INTO categories VALUES('b0bacfa8-f9a5-470b-85f7-63daf33820af','3667d386-fed4-4a27-b785-eaea15636461','Outras Receitas','banknote-arrow-up','#6b7280','INCOME','Receitas',NULL,0,1797545774);
+INSERT INTO categories VALUES('7aa8afcb-45b1-47e5-9be8-093248bcd356','3667d386-fed4-4a27-b785-eaea15636461','Presente recebido','gift','#6b7280','INCOME','Receitas','b0bacfa8-f9a5-470b-85f7-63daf33820af',0,1797545774);
+INSERT INTO categories VALUES('5323478f-0a47-4282-ada1-ca2c6106b566','3667d386-fed4-4a27-b785-eaea15636461','Venda de item usado','trending-up','#6b7280','INCOME','Receitas','b0bacfa8-f9a5-470b-85f7-63daf33820af',0,1797545774);
+INSERT INTO categories VALUES('b5bb3757-b949-46ae-b25f-db8f1567ce9a','3667d386-fed4-4a27-b785-eaea15636461','Moradia','house','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('979a27f6-22e5-4979-8109-acc5c3ba4ea6','3667d386-fed4-4a27-b785-eaea15636461','Aluguel','house','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('84e872ea-3cb4-40e7-abab-fde0698af39a','3667d386-fed4-4a27-b785-eaea15636461','Condomínio','house','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('8a1d9e06-f952-43e4-aece-ea40865f7c5a','3667d386-fed4-4a27-b785-eaea15636461','Energia elétrica','zap','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('2f61fc96-6a1d-4f60-b31a-b8c0e00067a7','3667d386-fed4-4a27-b785-eaea15636461','Água','droplets','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('daf4cb82-578a-447b-b369-0f4a21e05c6d','3667d386-fed4-4a27-b785-eaea15636461','Gás','flame','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('3c712d66-e1d3-40b6-9016-9f70afcf3309','3667d386-fed4-4a27-b785-eaea15636461','Internet residencial','wifi','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('24ce9fca-4481-4e92-a6b0-777f0978331d','3667d386-fed4-4a27-b785-eaea15636461','IPTU','receipt','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('d9fca0da-860a-409f-9c7d-acfb2ca7eda4','3667d386-fed4-4a27-b785-eaea15636461','Manutenção da casa','wrench','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('224a80eb-0e3d-4dc0-8c66-a8a94e3cd997','3667d386-fed4-4a27-b785-eaea15636461','Seguro residencial','house','#6b7280','EXPENSE','Essencial','b5bb3757-b949-46ae-b25f-db8f1567ce9a',0,1797545774);
+INSERT INTO categories VALUES('c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390','3667d386-fed4-4a27-b785-eaea15636461','Alimentação','utensils','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('4ce5f062-85ac-4751-a779-3d1eb38530a5','3667d386-fed4-4a27-b785-eaea15636461','Supermercado','shopping-cart','#6b7280','EXPENSE','Essencial','c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390',0,1797545774);
+INSERT INTO categories VALUES('a0700253-945c-4e1b-9dba-41e37eb16eab','3667d386-fed4-4a27-b785-eaea15636461','Feira','tag','#6b7280','EXPENSE','Essencial','c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390',0,1797545774);
+INSERT INTO categories VALUES('e5e87b4e-1908-4859-b3be-28098136fa55','3667d386-fed4-4a27-b785-eaea15636461','Açougue','salad','#6b7280','EXPENSE','Essencial','c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390',0,1797545774);
+INSERT INTO categories VALUES('4e20bcb8-617d-49fb-b08c-0d201e042d3b','3667d386-fed4-4a27-b785-eaea15636461','Hortifruti','salad','#6b7280','EXPENSE','Essencial','c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390',0,1797545774);
+INSERT INTO categories VALUES('7052106e-20ea-4d0c-9d9e-f055c4a5444e','3667d386-fed4-4a27-b785-eaea15636461','Padaria básica','coffee','#6b7280','EXPENSE','Essencial','c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390',0,1797545774);
+INSERT INTO categories VALUES('3a0571b7-0090-4610-9835-7239d3622650','3667d386-fed4-4a27-b785-eaea15636461','Itens de cozinha','tag','#6b7280','EXPENSE','Essencial','c7ab0ec0-b0e0-4f7a-ae6b-31bf31eb1390',0,1797545774);
+INSERT INTO categories VALUES('46af5f95-e520-443e-a687-15b9c68140c0','3667d386-fed4-4a27-b785-eaea15636461','Transporte','bus','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('49b0547c-5485-4133-9e8a-3a4a6fb16283','3667d386-fed4-4a27-b785-eaea15636461','Combustível','fuel','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('28a53579-b41c-4ff5-899a-81fc83539411','3667d386-fed4-4a27-b785-eaea15636461','Transporte público','bus','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('e73f5e6d-325b-4806-a095-ee2dcd8740b7','3667d386-fed4-4a27-b785-eaea15636461','Aplicativo/Taxi essencial','car','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('c5e55070-4373-473b-8fa1-c3b614514cf0','3667d386-fed4-4a27-b785-eaea15636461','Pedágio','car','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('4b93ea04-a249-4761-ba4c-d211cbe0d3e9','3667d386-fed4-4a27-b785-eaea15636461','Estacionamento','car','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('f2bfa5bb-fa9d-4813-9f4c-c7465ad54af5','3667d386-fed4-4a27-b785-eaea15636461','Manutenção do veículo','car','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('f8015f95-b810-4660-9ec4-0beca7dc028e','3667d386-fed4-4a27-b785-eaea15636461','Seguro do veículo','car','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('bbbf0356-8494-4195-a8a1-4235a88389da','3667d386-fed4-4a27-b785-eaea15636461','IPVA/Licenciamento','car','#6b7280','EXPENSE','Essencial','46af5f95-e520-443e-a687-15b9c68140c0',0,1797545774);
+INSERT INTO categories VALUES('a614963a-9e18-4145-bd69-ef5d784415ae','3667d386-fed4-4a27-b785-eaea15636461','Saúde','heart-pulse','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('e6776040-5cab-47fb-b72b-c88b1a0460ee','3667d386-fed4-4a27-b785-eaea15636461','Plano de saúde','heart-pulse','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('46c440aa-188f-4bb6-803b-423489fbe8b5','3667d386-fed4-4a27-b785-eaea15636461','Consulta médica','stethoscope','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('b421d726-6e8a-4551-a6e7-4098204809a0','3667d386-fed4-4a27-b785-eaea15636461','Exames','syringe','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('f71ca56a-9293-4873-924b-1d592b487f08','3667d386-fed4-4a27-b785-eaea15636461','Farmácia','pill','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('8755ccbb-097e-4638-a12b-c28bc208c5f9','3667d386-fed4-4a27-b785-eaea15636461','Dentista','stethoscope','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('20bd5e75-fc60-449e-a649-7ad3afcf80f0','3667d386-fed4-4a27-b785-eaea15636461','Terapia','hand-heart','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('9e7e3f8a-ed12-4bfd-8b63-9698d9985764','3667d386-fed4-4a27-b785-eaea15636461','Óculos/Lentes','shopping-bag','#6b7280','EXPENSE','Essencial','a614963a-9e18-4145-bd69-ef5d784415ae',0,1797545774);
+INSERT INTO categories VALUES('23a7605d-3a3a-466b-8e8e-783d4a13a001','3667d386-fed4-4a27-b785-eaea15636461','Pet','paw-print','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('65bfea87-afe9-46dd-81a6-fb95c057d910','3667d386-fed4-4a27-b785-eaea15636461','Ração','bone','#6b7280','EXPENSE','Essencial','23a7605d-3a3a-466b-8e8e-783d4a13a001',0,1797545774);
+INSERT INTO categories VALUES('82a00a74-4be6-499f-a50b-bb671019a046','3667d386-fed4-4a27-b785-eaea15636461','Areia/Higiene','brush','#6b7280','EXPENSE','Essencial','23a7605d-3a3a-466b-8e8e-783d4a13a001',0,1797545774);
+INSERT INTO categories VALUES('ee02091e-5351-4061-aec8-27c0a3a85637','3667d386-fed4-4a27-b785-eaea15636461','Veterinário','stethoscope','#6b7280','EXPENSE','Essencial','23a7605d-3a3a-466b-8e8e-783d4a13a001',0,1797545774);
+INSERT INTO categories VALUES('2c8d23af-df7a-48e5-bc9c-5092260e5c2f','3667d386-fed4-4a27-b785-eaea15636461','Medicamentos','pill','#6b7280','EXPENSE','Essencial','23a7605d-3a3a-466b-8e8e-783d4a13a001',0,1797545774);
+INSERT INTO categories VALUES('66bb4ad2-9607-4af4-afa5-340d33567d47','3667d386-fed4-4a27-b785-eaea15636461','Vacinas','syringe','#6b7280','EXPENSE','Essencial','23a7605d-3a3a-466b-8e8e-783d4a13a001',0,1797545774);
+INSERT INTO categories VALUES('a4a58313-4b69-4dbb-a0e7-1c9791b9b38a','3667d386-fed4-4a27-b785-eaea15636461','Plano de saúde pet','heart-pulse','#6b7280','EXPENSE','Essencial','23a7605d-3a3a-466b-8e8e-783d4a13a001',0,1797545774);
+INSERT INTO categories VALUES('d27b5053-4fa6-4a5a-9fc3-36846c1eafaf','3667d386-fed4-4a27-b785-eaea15636461','Educação e Trabalho','graduation-cap','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('610d12ee-9865-4567-be6a-797c6f7a3510','3667d386-fed4-4a27-b785-eaea15636461','Escola/Faculdade','graduation-cap','#6b7280','EXPENSE','Essencial','d27b5053-4fa6-4a5a-9fc3-36846c1eafaf',0,1797545774);
+INSERT INTO categories VALUES('8eb080ae-88ad-4a64-809a-f96eca435847','3667d386-fed4-4a27-b785-eaea15636461','Cursos profissionais','graduation-cap','#6b7280','EXPENSE','Essencial','d27b5053-4fa6-4a5a-9fc3-36846c1eafaf',0,1797545774);
+INSERT INTO categories VALUES('f2568d0d-78e0-4057-9958-8f9d22939109','3667d386-fed4-4a27-b785-eaea15636461','Material de estudo','book-open','#6b7280','EXPENSE','Essencial','d27b5053-4fa6-4a5a-9fc3-36846c1eafaf',0,1797545774);
+INSERT INTO categories VALUES('7f4006a8-d713-4856-8a09-1e4ed5cc7140','3667d386-fed4-4a27-b785-eaea15636461','Livros técnicos','book-open','#6b7280','EXPENSE','Essencial','d27b5053-4fa6-4a5a-9fc3-36846c1eafaf',0,1797545774);
+INSERT INTO categories VALUES('a3f6d396-15aa-4cbb-b84c-6b9a4207e6f8','3667d386-fed4-4a27-b785-eaea15636461','Ferramentas de trabalho','briefcase','#6b7280','EXPENSE','Essencial','d27b5053-4fa6-4a5a-9fc3-36846c1eafaf',0,1797545774);
+INSERT INTO categories VALUES('2c5a78c0-ed99-475c-b912-f620336bd9ad','3667d386-fed4-4a27-b785-eaea15636461','Certificações','graduation-cap','#6b7280','EXPENSE','Essencial','d27b5053-4fa6-4a5a-9fc3-36846c1eafaf',0,1797545774);
+INSERT INTO categories VALUES('8adc49fa-7875-4e0f-8bb8-60bcb66f0040','3667d386-fed4-4a27-b785-eaea15636461','Financeiro','chart-column','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('d9adb6a9-08ac-441c-ad9d-2724a6c466b4','3667d386-fed4-4a27-b785-eaea15636461','Tarifas bancárias','receipt','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('e5f43fee-9a92-4507-b1cf-5d818d777dab','3667d386-fed4-4a27-b785-eaea15636461','Juros','percent','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('2513c989-037b-41f0-99a9-7d445d189ee9','3667d386-fed4-4a27-b785-eaea15636461','Multas','receipt','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('f867c601-0421-4e34-9888-f984ee9583d4','3667d386-fed4-4a27-b785-eaea15636461','IOF','receipt','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('68648461-9379-4b01-9850-a8817d40ba3b','3667d386-fed4-4a27-b785-eaea15636461','Anuidade de cartão','credit-card','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('94eb78cb-359c-455c-988c-4f7d76dda2a4','3667d386-fed4-4a27-b785-eaea15636461','Empréstimos','banknote','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('473a5494-66a4-42a7-880a-ea6101c12aa5','3667d386-fed4-4a27-b785-eaea15636461','Financiamentos','banknote','#6b7280','EXPENSE','Essencial','8adc49fa-7875-4e0f-8bb8-60bcb66f0040',0,1797545774);
+INSERT INTO categories VALUES('9bf4313e-6dc9-4cd1-96de-e54ede194b42','3667d386-fed4-4a27-b785-eaea15636461','Obrigações e Documentos','briefcase','#6b7280','EXPENSE','Essencial',NULL,0,1797545774);
+INSERT INTO categories VALUES('62886aa4-8e33-4300-abcf-776020a2ccf4','3667d386-fed4-4a27-b785-eaea15636461','Imposto de renda','receipt','#6b7280','EXPENSE','Essencial','9bf4313e-6dc9-4cd1-96de-e54ede194b42',0,1797545774);
+INSERT INTO categories VALUES('11edf2d3-603f-4996-9313-735795c1a67a','3667d386-fed4-4a27-b785-eaea15636461','Taxas públicas','receipt','#6b7280','EXPENSE','Essencial','9bf4313e-6dc9-4cd1-96de-e54ede194b42',0,1797545774);
+INSERT INTO categories VALUES('a56c3f7f-18af-45a6-88f4-98bfedd988f6','3667d386-fed4-4a27-b785-eaea15636461','Cartório','briefcase','#6b7280','EXPENSE','Essencial','9bf4313e-6dc9-4cd1-96de-e54ede194b42',0,1797545774);
+INSERT INTO categories VALUES('809ee165-beb6-4275-a87c-2f995ed46201','3667d386-fed4-4a27-b785-eaea15636461','Documentos','briefcase','#6b7280','EXPENSE','Essencial','9bf4313e-6dc9-4cd1-96de-e54ede194b42',0,1797545774);
+INSERT INTO categories VALUES('34542443-8c2f-4424-aece-b2f46a5aec7b','3667d386-fed4-4a27-b785-eaea15636461','Seguro obrigatório','car','#6b7280','EXPENSE','Essencial','9bf4313e-6dc9-4cd1-96de-e54ede194b42',0,1797545774);
+INSERT INTO categories VALUES('136136a2-1756-4788-b214-e76dbe5b305b','3667d386-fed4-4a27-b785-eaea15636461','Refeições','utensils','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('1a88ba97-647a-4901-8fdf-1a5e7ae834f6','3667d386-fed4-4a27-b785-eaea15636461','Delivery','bike','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('6bf00c61-75be-470f-9a80-e48c3aaf254d','3667d386-fed4-4a27-b785-eaea15636461','Restaurante','utensils','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('1ff8773e-5d20-4215-a55c-7dffbc664319','3667d386-fed4-4a27-b785-eaea15636461','Café','coffee','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('97557aa6-6e39-4bb3-a2e6-7da4943584fa','3667d386-fed4-4a27-b785-eaea15636461','Bar','beer','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('b07c9685-f027-4e32-83ee-4d534dfaf0b5','3667d386-fed4-4a27-b785-eaea15636461','Marmitas','utensils','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('64fd441a-5536-4274-b18e-15a01a955daa','3667d386-fed4-4a27-b785-eaea15636461','Lanches','coffee','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('06d5e4f3-ded0-4312-80b8-6687bece95ee','3667d386-fed4-4a27-b785-eaea15636461','Doces/Sobremesas','cake','#6b7280','EXPENSE','Estilo de Vida','136136a2-1756-4788-b214-e76dbe5b305b',0,1797545774);
+INSERT INTO categories VALUES('cc09ec8f-fe20-45b6-b118-610ac1474c46','3667d386-fed4-4a27-b785-eaea15636461','Lazer','popcorn','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('bae3b913-b9af-47fe-948d-490ae51d3d91','3667d386-fed4-4a27-b785-eaea15636461','Cinema/Eventos','film','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('a439b17c-6cae-4b50-a214-a955b0058912','3667d386-fed4-4a27-b785-eaea15636461','Streaming','film','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('e6fb37b0-257c-448d-884a-7fe6ffb6b653','3667d386-fed4-4a27-b785-eaea15636461','Passeios','footprints','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('ceab78f0-5e43-4a50-acc8-eba07243728d','3667d386-fed4-4a27-b785-eaea15636461','Viagens','plane','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('68b84e47-45f6-4337-a940-3c20e742fd50','3667d386-fed4-4a27-b785-eaea15636461','Jogos','gamepad','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('e87d703f-7996-42b4-9094-a4c556a5aaa7','3667d386-fed4-4a27-b785-eaea15636461','Hobbies','palette','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('60b34e32-e7f6-4f5d-94b2-3d7385b14c1d','3667d386-fed4-4a27-b785-eaea15636461','Clubes/Assinaturas','popcorn','#6b7280','EXPENSE','Estilo de Vida','cc09ec8f-fe20-45b6-b118-610ac1474c46',0,1797545774);
+INSERT INTO categories VALUES('d1ad7299-9642-4ecf-a677-f43e63a8a3b0','3667d386-fed4-4a27-b785-eaea15636461','Compras Pessoais','shopping-cart','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('48f9ec93-68a7-4439-9bdb-7665c3323c93','3667d386-fed4-4a27-b785-eaea15636461','Roupas','shirt','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('2220b637-c2b6-4be5-a049-c1aaa20de3be','3667d386-fed4-4a27-b785-eaea15636461','Calçados','footprints','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('bd8661f9-a8d0-46a7-8e20-f6eee9533b99','3667d386-fed4-4a27-b785-eaea15636461','Eletrônicos','laptop','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('86114975-bc43-4365-b772-2638f06a020e','3667d386-fed4-4a27-b785-eaea15636461','Acessórios','shopping-bag','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('980c449c-86fe-49b0-81da-8af4bd2f1160','3667d386-fed4-4a27-b785-eaea15636461','Presentes','gift','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('3485620c-f00b-4581-96b6-5ccaa448c014','3667d386-fed4-4a27-b785-eaea15636461','Cuidados pessoais','hand-heart','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('b57e659b-fa7a-4908-b790-d3802b1d355a','3667d386-fed4-4a27-b785-eaea15636461','Perfumes/Cosméticos','scissors','#6b7280','EXPENSE','Estilo de Vida','d1ad7299-9642-4ecf-a677-f43e63a8a3b0',0,1797545774);
+INSERT INTO categories VALUES('52d32892-f1a8-448e-8018-c83189d11a81','3667d386-fed4-4a27-b785-eaea15636461','Casa e Decoração','house','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('ecd8f0b3-b7af-4ed9-8c96-a93957e4b5aa','3667d386-fed4-4a27-b785-eaea15636461','Móveis','house','#6b7280','EXPENSE','Estilo de Vida','52d32892-f1a8-448e-8018-c83189d11a81',0,1797545774);
+INSERT INTO categories VALUES('0b965549-d80d-4f53-bd43-b4202e33273a','3667d386-fed4-4a27-b785-eaea15636461','Decoração','house','#6b7280','EXPENSE','Estilo de Vida','52d32892-f1a8-448e-8018-c83189d11a81',0,1797545774);
+INSERT INTO categories VALUES('7713f363-9a48-4abd-980e-acc47467c3f3','3667d386-fed4-4a27-b785-eaea15636461','Organização','shapes','#6b7280','EXPENSE','Estilo de Vida','52d32892-f1a8-448e-8018-c83189d11a81',0,1797545774);
+INSERT INTO categories VALUES('87fd822b-8f93-42b0-ba11-5e0f46940a10','3667d386-fed4-4a27-b785-eaea15636461','Utensílios não essenciais','utensils','#6b7280','EXPENSE','Estilo de Vida','52d32892-f1a8-448e-8018-c83189d11a81',0,1797545774);
+INSERT INTO categories VALUES('e1f447f3-71e3-40c0-b91f-7c878f4a3a44','3667d386-fed4-4a27-b785-eaea15636461','Jardinagem','leaf','#6b7280','EXPENSE','Estilo de Vida','52d32892-f1a8-448e-8018-c83189d11a81',0,1797545774);
+INSERT INTO categories VALUES('769bb144-e627-4ac8-b722-0a6134f4da84','3667d386-fed4-4a27-b785-eaea15636461','Automação residencial','house','#6b7280','EXPENSE','Estilo de Vida','52d32892-f1a8-448e-8018-c83189d11a81',0,1797545774);
+INSERT INTO categories VALUES('8657f6e0-802f-461b-9142-b258d3a3a6d5','3667d386-fed4-4a27-b785-eaea15636461','Lazer Familiar','popcorn','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('0b8dc6a3-fc53-48fa-93df-6be5b8050985','3667d386-fed4-4a27-b785-eaea15636461','Passeios em família','footprints','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('8a099b4a-fce8-4028-b1d4-b1b9772e645c','3667d386-fed4-4a27-b785-eaea15636461','Brinquedos','gamepad','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('59e27b92-159d-4579-ba37-21c4fb6585c6','3667d386-fed4-4a27-b785-eaea15636461','Presentes para família','gift','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('cfa66dcd-cae4-4a6e-998c-5c8dc9096e42','3667d386-fed4-4a27-b785-eaea15636461','Banho e tosa pet','scissors','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('73923044-bb61-4aef-bb28-2f253597e87f','3667d386-fed4-4a27-b785-eaea15636461','Brinquedos pet','bone','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('a00f372f-fe13-4951-8c91-64f786abaa17','3667d386-fed4-4a27-b785-eaea15636461','Petiscos pet','bone','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('f6f2ce7a-f543-491a-b73e-cf69b82136e7','3667d386-fed4-4a27-b785-eaea15636461','Acessórios pet','bone','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('1a17bccd-ce8d-4e95-9bc1-66a59c982006','3667d386-fed4-4a27-b785-eaea15636461','Hotel/Creche pet','paw-print','#6b7280','EXPENSE','Estilo de Vida','8657f6e0-802f-461b-9142-b258d3a3a6d5',0,1797545774);
+INSERT INTO categories VALUES('4ca139ae-028d-4cba-a532-dfb35a2b8d36','3667d386-fed4-4a27-b785-eaea15636461','Esporte e Bem-estar','trophy','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('d72fcf80-2bfd-4f6e-b985-d9c326a40b3d','3667d386-fed4-4a27-b785-eaea15636461','Academia','dumbbell','#6b7280','EXPENSE','Estilo de Vida','4ca139ae-028d-4cba-a532-dfb35a2b8d36',0,1797545774);
+INSERT INTO categories VALUES('70d2dcfd-4ca1-43c9-b9ae-758fcb7e16d2','3667d386-fed4-4a27-b785-eaea15636461','Personal trainer','dumbbell','#6b7280','EXPENSE','Estilo de Vida','4ca139ae-028d-4cba-a532-dfb35a2b8d36',0,1797545774);
+INSERT INTO categories VALUES('02dad7bd-7b90-45e0-b137-5ca4803cfce8','3667d386-fed4-4a27-b785-eaea15636461','Suplementos','dumbbell','#6b7280','EXPENSE','Estilo de Vida','4ca139ae-028d-4cba-a532-dfb35a2b8d36',0,1797545774);
+INSERT INTO categories VALUES('521359a9-5167-4305-928b-4845d9fa48c0','3667d386-fed4-4a27-b785-eaea15636461','Esportes','trophy','#6b7280','EXPENSE','Estilo de Vida','4ca139ae-028d-4cba-a532-dfb35a2b8d36',0,1797545774);
+INSERT INTO categories VALUES('2c402b60-5c8a-4569-8442-2a127ffc1e62','3667d386-fed4-4a27-b785-eaea15636461','Massagem/Estética','hand-heart','#6b7280','EXPENSE','Estilo de Vida','4ca139ae-028d-4cba-a532-dfb35a2b8d36',0,1797545774);
+INSERT INTO categories VALUES('b6a3c482-5967-44de-8175-2ae337d7ef64','3667d386-fed4-4a27-b785-eaea15636461','Doações e Apoio','hand-heart','#6b7280','EXPENSE','Estilo de Vida',NULL,0,1797545774);
+INSERT INTO categories VALUES('a713cc50-3903-4d2f-8507-038d5d66b4ce','3667d386-fed4-4a27-b785-eaea15636461','Igreja','hand-heart','#6b7280','EXPENSE','Estilo de Vida','b6a3c482-5967-44de-8175-2ae337d7ef64',0,1797545774);
+INSERT INTO categories VALUES('343a314e-aefb-40ce-b5a2-dfb5c4b23d43','3667d386-fed4-4a27-b785-eaea15636461','Caridade','hand-heart','#6b7280','EXPENSE','Estilo de Vida','b6a3c482-5967-44de-8175-2ae337d7ef64',0,1797545774);
+INSERT INTO categories VALUES('107f6e58-29c5-461b-b490-2c49e6a4e1cc','3667d386-fed4-4a27-b785-eaea15636461','Apoio familiar','hand-heart','#6b7280','EXPENSE','Estilo de Vida','b6a3c482-5967-44de-8175-2ae337d7ef64',0,1797545774);
+INSERT INTO categories VALUES('f75bb726-ffa2-4766-9e98-8e73e0da1fa1','3667d386-fed4-4a27-b785-eaea15636461','Presentes especiais','gift','#6b7280','EXPENSE','Estilo de Vida','b6a3c482-5967-44de-8175-2ae337d7ef64',0,1797545774);
+INSERT INTO categories VALUES('synth-cat-exp','3667d386-fed4-4a27-b785-eaea15636461','Despesa Sintetica','tag','#112233','EXPENSE','operacional',NULL,0,1770000000);
+INSERT INTO categories VALUES('synth-cat-inc','3667d386-fed4-4a27-b785-eaea15636461','Receita Sintetica','tag','#223344','INCOME','operacional',NULL,0,1770000000);
+CREATE TABLE IF NOT EXISTS "accounts" (
+						id              TEXT PRIMARY KEY,
+						workspace_id    TEXT NOT NULL,
+						name            TEXT NOT NULL,
+					type            TEXT NOT NULL CHECK (type IN ('CHECKING', 'SAVINGS', 'INVESTMENT', 'WALLET', 'CREDIT_CARD')),
+					color           TEXT NOT NULL DEFAULT '#6B7280',
+					icon            TEXT NOT NULL DEFAULT '',
+					provider_slug   TEXT NOT NULL DEFAULT 'custom',
+					initial_balance INTEGER NOT NULL DEFAULT 0,
+						current_balance INTEGER NOT NULL DEFAULT 0,
+						created_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+						updated_at      INTEGER NOT NULL DEFAULT (unixepoch()), archived_at INTEGER NULL, sort_order INTEGER NOT NULL DEFAULT 0, balance_version INTEGER NOT NULL DEFAULT 0 CHECK (typeof(balance_version) = 'integer' AND balance_version >= 0),
+						FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+					);
+INSERT INTO accounts VALUES('synth-acc-check','3667d386-fed4-4a27-b785-eaea15636461','Conta Sintetica','CHECKING','#6B7280','','custom',0,123456,1770000000,1770000000,NULL,0,0);
+INSERT INTO accounts VALUES('synth-acc-sav','3667d386-fed4-4a27-b785-eaea15636461','Poupanca Sintetica','SAVINGS','#6B7280','','custom',10000,51000,1770000000,1770000000,NULL,0,0);
+INSERT INTO accounts VALUES('synth-acc-card','3667d386-fed4-4a27-b785-eaea15636461','Cartao Sintetico','CREDIT_CARD','#6B7280','','custom',0,0,1770000000,1770000000,NULL,0,0);
+INSERT INTO accounts VALUES('synth-acc-inv','3667d386-fed4-4a27-b785-eaea15636461','Investimento Sintetico A','INVESTMENT','#6B7280','','custom',250000,250000,1770000000,1770000000,NULL,0,0);
+INSERT INTO accounts VALUES('synth-acc-inv-b','3667d386-fed4-4a27-b785-eaea15636461','Investimento Sintetico B','INVESTMENT','#6B7280','','custom',380000,380000,1770000000,1770000000,NULL,0,0);
+INSERT INTO accounts VALUES('synth-acc-biz-check','synth-ws-biz','Conta Business','CHECKING','#6B7280','','custom',0,900000,1770000000,1770000000,NULL,0,0);
+INSERT INTO accounts VALUES('synth-acc-biz-inv','synth-ws-biz','Investimento Business','INVESTMENT','#6B7280','','custom',100000,100000,1770000000,1770000000,NULL,0,0);
+CREATE TABLE invoice_payments (
+					id             TEXT PRIMARY KEY,
+					workspace_id   TEXT NOT NULL,
+					invoice_id     TEXT NOT NULL,
+					account_id     TEXT NOT NULL,
+					transaction_id TEXT,
+					amount_cents   INTEGER NOT NULL CHECK(amount_cents > 0),
+					paid_at        INTEGER NOT NULL,
+					note           TEXT,
+					source         TEXT NOT NULL DEFAULT 'manual',
+					reversed_at    INTEGER,
+					created_by     TEXT,
+					created_at     INTEGER NOT NULL, paid_date_civil TEXT, reversed_by TEXT, reversal_reason TEXT, reversal_transaction_id TEXT REFERENCES transactions(id) ON DELETE RESTRICT, reversed_date_civil TEXT,
+					FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+					FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
+					FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+				);
+INSERT INTO invoice_payments VALUES('synth-invpay','3667d386-fed4-4a27-b785-eaea15636461','synth-invoice','synth-acc-check',NULL,30000,1773100000,'Pagamento sintetico','manual',NULL,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1773100000,'2026-03-10',NULL,NULL,NULL,NULL);
+CREATE TABLE recurring_occurrence_blocks (
+    workspace_id          TEXT    NOT NULL,
+    series_id             TEXT    NOT NULL,
+    recurring_rule_id     TEXT    NOT NULL,
+    recurrence_sequence   INTEGER NOT NULL CHECK (recurrence_sequence > 0),
+    occurrence_date_civil TEXT    NOT NULL,
+    invoice_id            TEXT    NOT NULL,
+    invoice_reference     TEXT    NOT NULL,
+    invoice_status        TEXT    NOT NULL CHECK (invoice_status IN ('CLOSED', 'PAID')),
+    reason                TEXT    NOT NULL CHECK (reason = 'frozen_invoice'),
+    created_at            INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, series_id, recurrence_sequence),
+    UNIQUE (workspace_id, recurring_rule_id, recurrence_sequence)
+);
+CREATE TABLE transaction_refunds (
+			id             TEXT PRIMARY KEY,
+			workspace_id   TEXT    NOT NULL,
+			transaction_id TEXT    NOT NULL,
+			amount_cents   INTEGER NOT NULL CHECK (amount_cents > 0),
+			description    TEXT    NOT NULL,
+			created_by     TEXT    NOT NULL,
+			created_at     INTEGER NOT NULL DEFAULT (unixepoch()),
+			reversed_at    INTEGER,
+			reversed_by    TEXT,
+			FOREIGN KEY (workspace_id)   REFERENCES workspaces(id)   ON DELETE CASCADE,
+			FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE CASCADE,
+			FOREIGN KEY (created_by)     REFERENCES users(id)        ON DELETE RESTRICT,
+			FOREIGN KEY (reversed_by)    REFERENCES users(id)        ON DELETE RESTRICT,
+			CHECK ((reversed_at IS NULL AND reversed_by IS NULL) OR (reversed_at IS NOT NULL AND reversed_by IS NOT NULL))
+		);
+CREATE TABLE invoice_refunds (
+			id           TEXT PRIMARY KEY,
+			workspace_id TEXT    NOT NULL,
+			invoice_id   TEXT    NOT NULL,
+			amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+			description  TEXT    NOT NULL,
+			created_by   TEXT    NOT NULL,
+			created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+			reversed_at  INTEGER,
+			reversed_by  TEXT,
+			FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+			FOREIGN KEY (invoice_id)   REFERENCES invoices(id)   ON DELETE CASCADE,
+			FOREIGN KEY (created_by)   REFERENCES users(id)      ON DELETE RESTRICT,
+			FOREIGN KEY (reversed_by)  REFERENCES users(id)      ON DELETE RESTRICT,
+			CHECK ((reversed_at IS NULL AND reversed_by IS NULL) OR (reversed_at IS NOT NULL AND reversed_by IS NOT NULL))
+		);
+CREATE TABLE account_balance_adjustments (
+			id TEXT PRIMARY KEY,
+			workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+			account_id TEXT NOT NULL,
+			created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+			created_at INTEGER NOT NULL,
+			expected_version INTEGER NOT NULL CHECK (typeof(expected_version) = 'integer' AND expected_version >= 0),
+			before_balance INTEGER NOT NULL CHECK (typeof(before_balance) = 'integer'),
+			after_balance INTEGER NOT NULL CHECK (typeof(after_balance) = 'integer'),
+			delta_cents INTEGER NOT NULL CHECK (typeof(delta_cents) = 'integer' AND delta_cents != 0),
+			reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
+			UNIQUE (workspace_id, account_id, expected_version),
+			FOREIGN KEY (account_id, workspace_id) REFERENCES accounts(id, workspace_id) ON DELETE CASCADE,
+			CHECK (typeof(after_balance - before_balance) = 'integer' AND delta_cents = after_balance - before_balance)
+		);
+CREATE TABLE investments (
+		id              TEXT    PRIMARY KEY,
+		workspace_id    TEXT    NOT NULL,
+		account_id      TEXT    NOT NULL,
+		name            TEXT    NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+		institution     TEXT    NOT NULL DEFAULT '',
+		kind            TEXT    NOT NULL CHECK (typeof(kind) = 'text' AND length(trim(kind)) BETWEEN 1 AND 40),
+		principal_cents INTEGER NOT NULL CHECK (typeof(principal_cents) = 'integer' AND principal_cents > 0),
+		tax_regime      TEXT    NOT NULL CHECK (tax_regime IN ('IR_REGRESSIVO', 'ISENTO_PF', 'MANUAL')),
+		applied_date    TEXT    NOT NULL CHECK ((
+		length(applied_date) = 10 AND
+		substr(applied_date, 5, 1) = '-' AND
+		substr(applied_date, 8, 1) = '-' AND
+		substr(applied_date, 1, 4) NOT GLOB '*[^0-9]*' AND
+		substr(applied_date, 6, 2) NOT GLOB '*[^0-9]*' AND
+		substr(applied_date, 9, 2) NOT GLOB '*[^0-9]*' AND
+		CAST(substr(applied_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+		CAST(substr(applied_date, 9, 2) AS INTEGER) BETWEEN 1 AND 31
+	)),
+		maturity_date   TEXT    NULL CHECK (maturity_date IS NULL OR ((
+		length(maturity_date) = 10 AND
+		substr(maturity_date, 5, 1) = '-' AND
+		substr(maturity_date, 8, 1) = '-' AND
+		substr(maturity_date, 1, 4) NOT GLOB '*[^0-9]*' AND
+		substr(maturity_date, 6, 2) NOT GLOB '*[^0-9]*' AND
+		substr(maturity_date, 9, 2) NOT GLOB '*[^0-9]*' AND
+		CAST(substr(maturity_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+		CAST(substr(maturity_date, 9, 2) AS INTEGER) BETWEEN 1 AND 31
+	))),
+		yield_note      TEXT    NOT NULL DEFAULT '',
+		status          TEXT    NOT NULL DEFAULT 'ATIVA' CHECK (status IN ('ATIVA', 'RESGATADA')),
+		redeemed_date   TEXT    NULL CHECK (redeemed_date IS NULL OR ((
+		length(redeemed_date) = 10 AND
+		substr(redeemed_date, 5, 1) = '-' AND
+		substr(redeemed_date, 8, 1) = '-' AND
+		substr(redeemed_date, 1, 4) NOT GLOB '*[^0-9]*' AND
+		substr(redeemed_date, 6, 2) NOT GLOB '*[^0-9]*' AND
+		substr(redeemed_date, 9, 2) NOT GLOB '*[^0-9]*' AND
+		CAST(substr(redeemed_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+		CAST(substr(redeemed_date, 9, 2) AS INTEGER) BETWEEN 1 AND 31
+	))),
+		redeemed_by     TEXT    NULL,
+		archived_at     INTEGER NULL,
+		created_by      TEXT    NOT NULL,
+		created_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+		updated_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+		FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+		FOREIGN KEY (account_id)   REFERENCES accounts(id)   ON DELETE RESTRICT,
+		FOREIGN KEY (created_by)   REFERENCES users(id)      ON DELETE RESTRICT,
+		FOREIGN KEY (redeemed_by)  REFERENCES users(id)      ON DELETE RESTRICT,
+		CHECK (
+			(status = 'ATIVA'     AND redeemed_date IS NULL     AND redeemed_by IS NULL)
+			OR
+			(status = 'RESGATADA' AND redeemed_date IS NOT NULL AND redeemed_by IS NOT NULL)
+		),
+		CHECK (archived_at IS NULL OR status = 'RESGATADA')
+	);
+INSERT INTO investments VALUES('synth-cdb','3667d386-fed4-4a27-b785-eaea15636461','synth-acc-inv','CDB Sintetico','Banco A','CDB',100000,'IR_REGRESSIVO','2026-01-10',NULL,'','ATIVA',NULL,NULL,NULL,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000,1770000000);
+INSERT INTO investments VALUES('synth-tesouro','3667d386-fed4-4a27-b785-eaea15636461','synth-acc-inv-b','Tesouro Sintetico','Banco B','Tesouro',200000,'IR_REGRESSIVO','2026-02-10',NULL,'','ATIVA',NULL,NULL,NULL,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000,1770000000);
+INSERT INTO investments VALUES('synth-withdraw','3667d386-fed4-4a27-b785-eaea15636461','synth-acc-inv-b','CDB Resgate Sintetico','Banco B','CDB',80000,'IR_REGRESSIVO','2026-04-01',NULL,'','ATIVA',NULL,NULL,NULL,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000,1770000000);
+INSERT INTO investments VALUES('synth-biz-inv','synth-ws-biz','synth-acc-biz-inv','LCI Business','Banco C','LCI',90000,'ISENTO_PF','2026-01-05',NULL,'','ATIVA',NULL,NULL,NULL,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000,1770000000);
+CREATE TABLE investment_valuations (
+		id             TEXT    PRIMARY KEY,
+		workspace_id   TEXT    NOT NULL,
+		investment_id  TEXT    NOT NULL,
+		valuation_date TEXT    NOT NULL CHECK ((
+		length(valuation_date) = 10 AND
+		substr(valuation_date, 5, 1) = '-' AND
+		substr(valuation_date, 8, 1) = '-' AND
+		substr(valuation_date, 1, 4) NOT GLOB '*[^0-9]*' AND
+		substr(valuation_date, 6, 2) NOT GLOB '*[^0-9]*' AND
+		substr(valuation_date, 9, 2) NOT GLOB '*[^0-9]*' AND
+		CAST(substr(valuation_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+		CAST(substr(valuation_date, 9, 2) AS INTEGER) BETWEEN 1 AND 31
+	)),
+		amount_cents   INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer' AND amount_cents >= 0),
+		created_by     TEXT    NOT NULL,
+		created_at     INTEGER NOT NULL DEFAULT (unixepoch()),
+		updated_by     TEXT    NULL,
+		updated_at     INTEGER NULL,
+		UNIQUE (workspace_id, investment_id, valuation_date),
+		FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+		FOREIGN KEY (investment_id, workspace_id) REFERENCES investments(id, workspace_id) ON DELETE CASCADE,
+		FOREIGN KEY (created_by)   REFERENCES users(id) ON DELETE RESTRICT,
+		FOREIGN KEY (updated_by)   REFERENCES users(id) ON DELETE RESTRICT,
+		CHECK (
+			(updated_by IS NULL     AND updated_at IS NULL)
+			OR
+			(updated_by IS NOT NULL AND updated_at IS NOT NULL)
+		)
+	);
+INSERT INTO investment_valuations VALUES('synth-cdb-val','3667d386-fed4-4a27-b785-eaea15636461','synth-cdb','2026-02-01',108400,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000200,NULL,NULL);
+INSERT INTO investment_valuations VALUES('synth-tesouro-val','3667d386-fed4-4a27-b785-eaea15636461','synth-tesouro','2026-02-20',205000,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000200,NULL,NULL);
+INSERT INTO investment_valuations VALUES('synth-withdraw-val','3667d386-fed4-4a27-b785-eaea15636461','synth-withdraw','2026-04-10',85000,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000200,NULL,NULL);
+INSERT INTO investment_valuations VALUES('synth-biz-val','synth-ws-biz','synth-biz-inv','2026-02-01',91000,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000200,NULL,NULL);
+CREATE TABLE investment_purchases (
+		id TEXT NOT NULL,
+		workspace_id TEXT NOT NULL,
+		investment_id TEXT NOT NULL,
+		purchase_date TEXT NOT NULL CHECK ((
+		length(purchase_date) = 10 AND
+		substr(purchase_date, 5, 1) = '-' AND
+		substr(purchase_date, 8, 1) = '-' AND
+		substr(purchase_date, 1, 4) NOT GLOB '*[^0-9]*' AND
+		substr(purchase_date, 6, 2) NOT GLOB '*[^0-9]*' AND
+		substr(purchase_date, 9, 2) NOT GLOB '*[^0-9]*' AND
+		CAST(substr(purchase_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+		CAST(substr(purchase_date, 9, 2) AS INTEGER) BETWEEN 1 AND 31
+	)),
+		principal_cents INTEGER NOT NULL CHECK (typeof(principal_cents) = 'integer' AND principal_cents > 0),
+		note_reference TEXT NOT NULL DEFAULT '' CHECK (length(note_reference) <= 120),
+		kind TEXT,
+		institution TEXT,
+		maturity_date TEXT CHECK (maturity_date IS NULL OR ((
+		length(maturity_date) = 10 AND
+		substr(maturity_date, 5, 1) = '-' AND
+		substr(maturity_date, 8, 1) = '-' AND
+		substr(maturity_date, 1, 4) NOT GLOB '*[^0-9]*' AND
+		substr(maturity_date, 6, 2) NOT GLOB '*[^0-9]*' AND
+		substr(maturity_date, 9, 2) NOT GLOB '*[^0-9]*' AND
+		CAST(substr(maturity_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+		CAST(substr(maturity_date, 9, 2) AS INTEGER) BETWEEN 1 AND 31
+	))),
+		tax_regime TEXT CHECK (tax_regime IN ('IR_REGRESSIVO', 'ISENTO_PF', 'MANUAL')),
+		conditions_note TEXT,
+		conditions_source TEXT NOT NULL CHECK (conditions_source IN ('LEGACY_UNKNOWN', 'RECORDED')),
+		is_initial INTEGER NOT NULL CHECK (is_initial IN (0, 1)),
+		created_by TEXT NOT NULL,
+		created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+		PRIMARY KEY (workspace_id, id),
+		FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+		FOREIGN KEY (investment_id, workspace_id) REFERENCES investments(id, workspace_id) ON DELETE CASCADE,
+		FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
+		CHECK (maturity_date IS NULL OR maturity_date >= purchase_date),
+		CHECK ((conditions_source = 'LEGACY_UNKNOWN' AND is_initial = 1 AND kind IS NULL AND institution IS NULL AND maturity_date IS NULL AND tax_regime IS NULL AND conditions_note IS NULL)
+			OR (conditions_source = 'RECORDED' AND kind IS NOT NULL AND length(trim(kind)) BETWEEN 1 AND 40 AND institution IS NOT NULL AND tax_regime IS NOT NULL AND conditions_note IS NOT NULL))
+	);
+INSERT INTO investment_purchases VALUES('initial:synth-cdb','3667d386-fed4-4a27-b785-eaea15636461','synth-cdb','2026-01-10',100000,'','CDB','Banco A',NULL,'IR_REGRESSIVO','','RECORDED',1,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000);
+INSERT INTO investment_purchases VALUES('synth-cdb-extra','3667d386-fed4-4a27-b785-eaea15636461','synth-cdb','2026-03-01',15000,'','CDB','Banco A',NULL,'IR_REGRESSIVO','','RECORDED',0,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000100);
+INSERT INTO investment_purchases VALUES('initial:synth-tesouro','3667d386-fed4-4a27-b785-eaea15636461','synth-tesouro','2026-02-10',200000,'','Tesouro','Banco B',NULL,'IR_REGRESSIVO','','RECORDED',1,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000);
+INSERT INTO investment_purchases VALUES('initial:synth-withdraw','3667d386-fed4-4a27-b785-eaea15636461','synth-withdraw','2026-04-01',80000,'','CDB','Banco B',NULL,'IR_REGRESSIVO','','RECORDED',1,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000);
+INSERT INTO investment_purchases VALUES('initial:synth-biz-inv','synth-ws-biz','synth-biz-inv','2026-01-05',90000,'','LCI','Banco C',NULL,'ISENTO_PF','','RECORDED',1,'09361a1f-fefb-4b85-b9fa-31b259fc97d2',1770000000);
+CREATE TABLE investment_withdrawals (
+  id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  investment_id TEXT NOT NULL,
+  -- Explicit Gregorian calendar arithmetic avoids SQLite date normalization.
+  withdrawal_date TEXT NOT NULL CHECK(COALESCE(
+   typeof(withdrawal_date) = 'text' AND
+   length(CAST(withdrawal_date AS BLOB)) = 10 AND
+   withdrawal_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+   CAST(substr(withdrawal_date, 1, 4) AS INTEGER) BETWEEN 1 AND 9999 AND
+   CAST(substr(withdrawal_date, 6, 2) AS INTEGER) BETWEEN 1 AND 12 AND
+   CAST(substr(withdrawal_date, 9, 2) AS INTEGER) BETWEEN 1 AND
+    CASE CAST(substr(withdrawal_date, 6, 2) AS INTEGER)
+     WHEN 2 THEN 28 + (CAST(substr(withdrawal_date, 1, 4) AS INTEGER) % 4 = 0 AND
+      (CAST(substr(withdrawal_date, 1, 4) AS INTEGER) % 100 != 0 OR
+       CAST(substr(withdrawal_date, 1, 4) AS INTEGER) % 400 = 0))
+     WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30
+     ELSE 31
+    END,
+   0) = 1),
+  received_cents INTEGER NOT NULL CHECK(typeof(received_cents) = 'integer' AND received_cents >= 0),
+  mode TEXT NOT NULL CHECK(mode IN ('PARTIAL','TOTAL')),
+  created_by TEXT NOT NULL,
+  request_id TEXT NOT NULL CHECK(length(request_id) = 36),
+  note TEXT NOT NULL DEFAULT '' CHECK(length(note) <= 2000),
+  created_at INTEGER NOT NULL DEFAULT(unixepoch()),
+  PRIMARY KEY(workspace_id, investment_id, id),
+  UNIQUE(workspace_id, investment_id, created_by, request_id),
+  FOREIGN KEY(investment_id, workspace_id) REFERENCES investments(id, workspace_id) ON DELETE CASCADE,
+  FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE RESTRICT,
+  CHECK(mode = 'TOTAL' OR received_cents > 0)
+ );
+INSERT INTO investment_withdrawals VALUES('synth-withdrawal','3667d386-fed4-4a27-b785-eaea15636461','synth-withdraw','2026-05-01',20000,'PARTIAL','09361a1f-fefb-4b85-b9fa-31b259fc97d2','11111111-1111-4111-8111-111111111111','',1770000300);
+CREATE TABLE investment_withdrawal_allocations (
+  workspace_id TEXT NOT NULL,
+  investment_id TEXT NOT NULL,
+  withdrawal_id TEXT NOT NULL,
+  purchase_id TEXT NOT NULL,
+  received_cents INTEGER NOT NULL CHECK(typeof(received_cents) = 'integer' AND received_cents >= 0),
+  principal_cents INTEGER CHECK(principal_cents IS NULL OR (typeof(principal_cents) = 'integer' AND principal_cents >= 0)),
+  closes_purchase INTEGER NOT NULL CHECK(closes_purchase IN (0,1)),
+  PRIMARY KEY(workspace_id, investment_id, withdrawal_id, purchase_id),
+  FOREIGN KEY(workspace_id, investment_id, withdrawal_id) REFERENCES investment_withdrawals(workspace_id, investment_id, id) ON DELETE CASCADE,
+  FOREIGN KEY(workspace_id, investment_id, purchase_id) REFERENCES investment_purchases(workspace_id, investment_id, id) ON DELETE RESTRICT,
+  CHECK(closes_purchase = 1 OR received_cents > 0)
+ );
+INSERT INTO investment_withdrawal_allocations VALUES('3667d386-fed4-4a27-b785-eaea15636461','synth-withdraw','synth-withdrawal','initial:synth-withdraw',20000,20000,0);
+CREATE TABLE investment_reference_revisions (
+		 workspace_id TEXT NOT NULL,
+		 investment_id TEXT NOT NULL,
+		 account_id TEXT NOT NULL,
+		 id TEXT NOT NULL,
+		 reference_id TEXT NOT NULL,
+		 previous_revision_id TEXT,
+		 version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>0),
+		 expected_version INTEGER NOT NULL CHECK(typeof(expected_version)='integer' AND expected_version>=0 AND expected_version=version-1),
+		 position_id TEXT NOT NULL,
+		 position_version INTEGER NOT NULL CHECK(typeof(position_version)='integer' AND position_version>0),
+		 economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+		 represented_cents INTEGER CHECK(represented_cents IS NULL OR (typeof(represented_cents)='integer' AND represented_cents>=0)),
+		 confirmed INTEGER NOT NULL CHECK(confirmed IN (0,1)),
+		 day_closed INTEGER NOT NULL CHECK(day_closed IN (0,1)),
+		 confirmed_at INTEGER,
+		 created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+		 created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+		 request_id TEXT NOT NULL CHECK(length(request_id)=36),
+		 reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+		 origin TEXT NOT NULL DEFAULT 'MANUAL_REFERENCE' CHECK(origin='MANUAL_REFERENCE'),
+		 integration_state TEXT NOT NULL DEFAULT 'PREPARED' CHECK(integration_state='PREPARED'),
+		 snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+		 coverage_token TEXT NOT NULL CHECK(length(coverage_token)=64),
+		 payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+		 PRIMARY KEY(workspace_id,investment_id,id),
+		 UNIQUE(workspace_id,investment_id,version),
+		 UNIQUE(workspace_id,investment_id,request_id),
+		 UNIQUE(workspace_id,investment_id,id,version),
+		 UNIQUE(workspace_id,investment_id,position_id,position_version),
+		 FOREIGN KEY(investment_id,workspace_id) REFERENCES investments(id,workspace_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,position_id) REFERENCES investment_valuations(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,reference_id) REFERENCES investment_reference_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,previous_revision_id,expected_version) REFERENCES investment_reference_revisions(workspace_id,investment_id,id,version) ON DELETE RESTRICT,
+		 CHECK((version=1 AND previous_revision_id IS NULL AND reference_id=id) OR (version>1 AND previous_revision_id IS NOT NULL)),
+		 CHECK((confirmed=0 AND confirmed_at IS NULL) OR (confirmed=1 AND represented_cents IS NOT NULL AND confirmed_at IS NOT NULL AND confirmed_at=created_at AND typeof(confirmed_at)='integer'))
+		);
+CREATE TABLE investment_reference_coverage (
+		 workspace_id TEXT NOT NULL,
+		 investment_id TEXT NOT NULL,
+		 revision_id TEXT NOT NULL,
+		 operation_id TEXT NOT NULL,
+		 kind TEXT NOT NULL CHECK(kind IN ('PURCHASE','WITHDRAWAL')),
+		 purchase_id TEXT,
+		 withdrawal_id TEXT,
+		 PRIMARY KEY(workspace_id,investment_id,revision_id,kind,operation_id),
+		 FOREIGN KEY(workspace_id,investment_id,revision_id) REFERENCES investment_reference_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,purchase_id) REFERENCES investment_purchases(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,withdrawal_id) REFERENCES investment_withdrawals(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 CHECK((kind='PURCHASE' AND purchase_id IS NOT NULL AND purchase_id=operation_id AND withdrawal_id IS NULL) OR
+		       (kind='WITHDRAWAL' AND withdrawal_id IS NOT NULL AND withdrawal_id=operation_id AND purchase_id IS NULL))
+		);
+CREATE TABLE investment_financial_revisions (
+		 workspace_id TEXT NOT NULL, investment_id TEXT NOT NULL, account_id TEXT NOT NULL,
+		 id TEXT NOT NULL, reference_revision_id TEXT NOT NULL, previous_id TEXT,
+		 version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>0),
+		 request_id TEXT NOT NULL CHECK(length(request_id)=36),
+		 created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+		 created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+		 payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+		 result_json TEXT NOT NULL CHECK(json_valid(result_json)),
+		 chain_json TEXT NOT NULL CHECK(json_valid(chain_json)),
+		 PRIMARY KEY(workspace_id,investment_id,id),
+		 UNIQUE(workspace_id,investment_id,version), UNIQUE(workspace_id,investment_id,request_id),
+		 UNIQUE(workspace_id,investment_id,account_id,id),
+		 FOREIGN KEY(workspace_id,investment_id,account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,reference_revision_id) REFERENCES investment_reference_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,previous_id) REFERENCES investment_financial_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 CHECK((version=1 AND previous_id IS NULL) OR (version>1 AND previous_id IS NOT NULL))
+		);
+CREATE TABLE investment_financial_adjustments (
+		 workspace_id TEXT NOT NULL, investment_id TEXT NOT NULL, account_id TEXT NOT NULL,
+		 revision_id TEXT NOT NULL, adjustment_id TEXT NOT NULL, position_id TEXT NOT NULL,
+		 reverses_id TEXT, economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+		 economic_at INTEGER NOT NULL CHECK(typeof(economic_at)='integer' AND economic_at=unixepoch(economic_date||' 23:59:59')),
+		 PRIMARY KEY(workspace_id,account_id,adjustment_id), UNIQUE(adjustment_id), UNIQUE(workspace_id,reverses_id),
+		 UNIQUE(workspace_id,investment_id,account_id,adjustment_id),
+		 FOREIGN KEY(workspace_id,investment_id,account_id,revision_id) REFERENCES investment_financial_revisions(workspace_id,investment_id,account_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,account_id,adjustment_id) REFERENCES account_balance_adjustments(workspace_id,account_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,account_id,reverses_id) REFERENCES investment_financial_adjustments(workspace_id,investment_id,account_id,adjustment_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,position_id) REFERENCES investment_valuations(workspace_id,investment_id,id) ON DELETE RESTRICT
+		);
+CREATE TABLE investment_purchase_funding (
+		 workspace_id TEXT NOT NULL, investment_id TEXT NOT NULL, purchase_id TEXT NOT NULL,
+		 transaction_id TEXT NOT NULL, revision_id TEXT NOT NULL,
+		 amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents>0), snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+		 PRIMARY KEY(workspace_id,investment_id,purchase_id,transaction_id),
+		 FOREIGN KEY(workspace_id,transaction_id) REFERENCES transactions(workspace_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,purchase_id) REFERENCES investment_purchases(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,revision_id) REFERENCES investment_financial_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT
+		);
+CREATE TABLE investment_settlement_revisions (
+		 workspace_id TEXT NOT NULL, investment_id TEXT NOT NULL, withdrawal_id TEXT NOT NULL,
+		 id TEXT NOT NULL, previous_id TEXT, version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>0),
+		 account_id TEXT NOT NULL, destination_account_id TEXT NOT NULL,
+		 economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+		 gross_cents INTEGER CHECK(gross_cents IS NULL OR (typeof(gross_cents)='integer' AND gross_cents>=0)),
+		 ir_cents INTEGER CHECK(ir_cents IS NULL OR (typeof(ir_cents)='integer' AND ir_cents>=0)),
+		 iof_cents INTEGER CHECK(iof_cents IS NULL OR (typeof(iof_cents)='integer' AND iof_cents>=0)),
+		 fees_cents INTEGER CHECK(fees_cents IS NULL OR (typeof(fees_cents)='integer' AND fees_cents>=0)),
+		 net_cents INTEGER NOT NULL CHECK(typeof(net_cents)='integer' AND net_cents>=0),
+		 principal_cents INTEGER CHECK(principal_cents IS NULL OR (typeof(principal_cents)='integer' AND principal_cents>=0)),
+		 result_cents INTEGER CHECK(result_cents IS NULL OR typeof(result_cents)='integer'),
+		 patrimony_cents INTEGER CHECK(patrimony_cents IS NULL OR (typeof(patrimony_cents)='integer' AND patrimony_cents>=0)),
+		 patrimony_evidence TEXT NOT NULL, receipt_evidence TEXT NOT NULL,
+		 state TEXT NOT NULL CHECK(state IN ('PENDENTE','REGISTRADA','CONCILIADA')),
+		 effects_state TEXT NOT NULL DEFAULT 'NOT_ACTIVATED' CHECK(effects_state='NOT_ACTIVATED'),
+		 reference_revision_id TEXT, financial_revision_id TEXT,
+		 request_id TEXT NOT NULL CHECK(length(request_id)=36),
+		 created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+		 created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+		 reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+		 payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+		 result_json TEXT NOT NULL CHECK(json_valid(result_json)),
+		 withdrawal_json TEXT NOT NULL CHECK(json_valid(withdrawal_json)),
+		 PRIMARY KEY(workspace_id,investment_id,withdrawal_id,id),
+		 UNIQUE(workspace_id,investment_id,withdrawal_id,version), UNIQUE(workspace_id,request_id),
+		 FOREIGN KEY(workspace_id,investment_id,withdrawal_id) REFERENCES investment_withdrawals(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(destination_account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,withdrawal_id,previous_id) REFERENCES investment_settlement_revisions(workspace_id,investment_id,withdrawal_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,reference_revision_id) REFERENCES investment_reference_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,investment_id,financial_revision_id) REFERENCES investment_financial_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+		 CHECK((version=1 AND previous_id IS NULL) OR (version>1 AND previous_id IS NOT NULL)),
+		 CHECK((principal_cents IS NULL AND result_cents IS NULL) OR (principal_cents IS NOT NULL AND result_cents IS NOT NULL AND result_cents=net_cents-principal_cents)),
+		 CHECK(patrimony_cents IS NULL OR length(trim(patrimony_evidence))>0),
+		 CHECK(state='PENDENTE' OR (gross_cents IS NOT NULL AND ir_cents IS NOT NULL AND iof_cents IS NOT NULL AND fees_cents IS NOT NULL AND patrimony_cents IS NOT NULL)),
+		 CHECK(state!='CONCILIADA' OR length(trim(receipt_evidence))>0),
+		 CHECK(gross_cents IS NULL OR ir_cents IS NULL OR iof_cents IS NULL OR fees_cents IS NULL OR
+		  (ir_cents<=gross_cents AND iof_cents<=gross_cents-ir_cents AND fees_cents<=gross_cents-ir_cents-iof_cents AND net_cents=gross_cents-ir_cents-iof_cents-fees_cents))
+		);
+CREATE TABLE investment_settlement_receipts (
+		 workspace_id TEXT NOT NULL, investment_id TEXT NOT NULL, withdrawal_id TEXT NOT NULL, revision_id TEXT NOT NULL,
+		 transaction_id TEXT NOT NULL, source_account_id TEXT, destination_account_id TEXT NOT NULL,
+		 amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents>0),
+		 evidence TEXT NOT NULL CHECK(length(trim(evidence)) BETWEEN 1 AND 2000),
+		 snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+		 PRIMARY KEY(workspace_id,investment_id,withdrawal_id,transaction_id),
+		 FOREIGN KEY(workspace_id,investment_id,withdrawal_id,revision_id) REFERENCES investment_settlement_revisions(workspace_id,investment_id,withdrawal_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(workspace_id,transaction_id) REFERENCES transactions(workspace_id,id) ON DELETE RESTRICT,
+		 FOREIGN KEY(source_account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT,
+		 FOREIGN KEY(destination_account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT
+		);
+CREATE TABLE investment_settlement_applications (
+ workspace_id TEXT NOT NULL, investment_id TEXT NOT NULL, withdrawal_id TEXT NOT NULL,
+ id TEXT NOT NULL, settlement_revision_id TEXT NOT NULL, account_id TEXT NOT NULL,
+ destination_account_id TEXT NOT NULL, reference_revision_id TEXT NOT NULL, financial_revision_id TEXT NOT NULL,
+ settlement_version INTEGER NOT NULL CHECK(typeof(settlement_version)='integer' AND settlement_version>0),
+ financial_version INTEGER NOT NULL CHECK(typeof(financial_version)='integer' AND financial_version>0),
+ net_cents INTEGER NOT NULL CHECK(typeof(net_cents)='integer' AND net_cents>=0),
+ patrimony_cents INTEGER NOT NULL CHECK(typeof(patrimony_cents)='integer' AND patrimony_cents>=0),
+ prior_effect_cents INTEGER NOT NULL CHECK(typeof(prior_effect_cents)='integer'),
+ residual_cents INTEGER NOT NULL CHECK(typeof(residual_cents)='integer'),
+ adjustment_id TEXT,
+ economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ economic_at INTEGER NOT NULL CHECK(typeof(economic_at)='integer' AND economic_at=unixepoch(economic_date||' 23:59:59')),
+ coverage_date TEXT NOT NULL CHECK(COALESCE(typeof(coverage_date)='text' AND length(CAST(coverage_date AS BLOB))=10 AND
+	 coverage_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(coverage_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(coverage_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(coverage_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(coverage_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(coverage_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(coverage_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(coverage_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+ created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+ request_id TEXT NOT NULL CHECK(length(request_id)=36),
+ expected_balance_version INTEGER NOT NULL CHECK(typeof(expected_balance_version)='integer' AND expected_balance_version>=0),
+ expected_destination_version INTEGER NOT NULL CHECK(typeof(expected_destination_version)='integer' AND expected_destination_version>=0),
+ state TEXT NOT NULL CHECK(state='FINANCIAL_APPLIED_CLASSIFICATION_PENDING'),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+ result_json TEXT NOT NULL CHECK(json_valid(result_json)),
+ proof_json TEXT NOT NULL CHECK(json_valid(proof_json)),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,request_id),
+ UNIQUE(workspace_id,investment_id,withdrawal_id),
+ UNIQUE(workspace_id,investment_id,withdrawal_id,settlement_revision_id),
+ UNIQUE(adjustment_id),
+ FOREIGN KEY(workspace_id,investment_id,withdrawal_id,settlement_revision_id) REFERENCES investment_settlement_revisions(workspace_id,investment_id,withdrawal_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,account_id,financial_revision_id) REFERENCES investment_financial_revisions(workspace_id,investment_id,account_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,reference_revision_id) REFERENCES investment_reference_revisions(workspace_id,investment_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,account_id,adjustment_id) REFERENCES account_balance_adjustments(workspace_id,account_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(destination_account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT,
+ CHECK((residual_cents=0 AND adjustment_id IS NULL) OR (residual_cents!=0 AND adjustment_id IS NOT NULL))
+ );
+CREATE TABLE investment_settlement_prior_effects (
+ workspace_id TEXT NOT NULL, application_id TEXT NOT NULL, account_id TEXT NOT NULL,
+ adjustment_id TEXT, transaction_id TEXT,
+ delta_cents INTEGER NOT NULL CHECK(typeof(delta_cents)='integer' AND delta_cents!=0),
+ evidence TEXT NOT NULL CHECK(length(trim(evidence)) BETWEEN 1 AND 2000),
+ snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
+ CHECK((adjustment_id IS NULL)!=(transaction_id IS NULL)),
+ UNIQUE(workspace_id,adjustment_id), UNIQUE(workspace_id,transaction_id),
+ FOREIGN KEY(workspace_id,application_id) REFERENCES investment_settlement_applications(workspace_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,account_id,adjustment_id) REFERENCES account_balance_adjustments(workspace_id,account_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,transaction_id) REFERENCES transactions(workspace_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT
+ );
+CREATE TABLE investment_result_classifications (
+ workspace_id TEXT NOT NULL, id TEXT NOT NULL, investment_id TEXT NOT NULL, withdrawal_id TEXT NOT NULL,
+ settlement_revision_id TEXT NOT NULL, application_id TEXT NOT NULL,
+ settlement_version INTEGER NOT NULL CHECK(typeof(settlement_version)='integer' AND settlement_version>0),
+ version INTEGER NOT NULL CHECK(version=1),
+ transaction_id TEXT, category_id TEXT,
+ principal_cents INTEGER CHECK(principal_cents IS NULL OR (typeof(principal_cents)='integer' AND principal_cents>=0)),
+ result_cents INTEGER CHECK(result_cents IS NULL OR typeof(result_cents)='integer'),
+ nature TEXT NOT NULL CHECK(nature IN ('REALIZED_GAIN','REALIZED_LOSS','ZERO','UNKNOWN')),
+ state TEXT NOT NULL CHECK(state IN ('COMPLETED','UNAVAILABLE')),
+ economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ economic_at INTEGER NOT NULL CHECK(typeof(economic_at)='integer' AND economic_at=unixepoch(economic_date||' 12:00:00')),
+ created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+ created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ request_id TEXT NOT NULL CHECK(length(request_id)=36),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)), result_json TEXT NOT NULL CHECK(json_valid(result_json)),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,request_id),
+ UNIQUE(workspace_id,investment_id,withdrawal_id), UNIQUE(workspace_id,settlement_revision_id),
+ UNIQUE(workspace_id,application_id), UNIQUE(workspace_id,transaction_id),
+ FOREIGN KEY(workspace_id,investment_id,withdrawal_id,settlement_revision_id) REFERENCES investment_settlement_revisions(workspace_id,investment_id,withdrawal_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,application_id) REFERENCES investment_settlement_applications(workspace_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,transaction_id) REFERENCES transactions(workspace_id,id) ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
+ FOREIGN KEY(category_id,workspace_id) REFERENCES categories(id,workspace_id) ON DELETE RESTRICT,
+ CHECK((nature='UNKNOWN' AND state='UNAVAILABLE' AND principal_cents IS NULL AND result_cents IS NULL AND transaction_id IS NULL AND category_id IS NULL)
+ OR (state='COMPLETED' AND principal_cents IS NOT NULL AND result_cents IS NOT NULL AND
+ ((nature='ZERO' AND result_cents=0 AND transaction_id IS NULL AND category_id IS NULL)
+ OR (nature='REALIZED_GAIN' AND result_cents>0 AND transaction_id IS NOT NULL AND category_id IS NOT NULL)
+ OR (nature='REALIZED_LOSS' AND result_cents<0 AND result_cents>=-9223372036854775807 AND transaction_id IS NOT NULL AND category_id IS NOT NULL))))
+ );
+CREATE TABLE investment_adoption_confirmations (
+ workspace_id TEXT NOT NULL, account_id TEXT NOT NULL, id TEXT NOT NULL,
+ version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>0),
+ previous_id TEXT, previous_version INTEGER NOT NULL CHECK(previous_version=version-1),
+ cut_date TEXT NOT NULL CHECK(COALESCE(typeof(cut_date)='text' AND length(CAST(cut_date AS BLOB))=10 AND
+	 cut_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(cut_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(cut_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(cut_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(cut_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(cut_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(cut_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(cut_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+ request_id TEXT NOT NULL CHECK(length(request_id)=36), reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+ evidence_version INTEGER NOT NULL CHECK(evidence_version=1), declaration_version INTEGER NOT NULL CHECK(declaration_version=1),
+ evidence_token TEXT NOT NULL CHECK(length(evidence_token)=64), source_token TEXT NOT NULL CHECK(length(source_token)=64),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)), evidence_json TEXT NOT NULL CHECK(json_valid(evidence_json)),
+ result_json TEXT NOT NULL CHECK(CASE WHEN json_valid(result_json) THEN COALESCE((json_type(result_json)='object' AND json_type(result_json,'$.ID')='text' AND json_extract(result_json,'$.ID')=id AND json_type(result_json,'$.WorkspaceID')='text' AND json_extract(result_json,'$.WorkspaceID')=workspace_id AND json_type(result_json,'$.AccountID')='text' AND json_extract(result_json,'$.AccountID')=account_id AND json_type(result_json,'$.Version')='integer' AND json_extract(result_json,'$.Version')=version AND json_type(result_json,'$.CutDate')='text' AND json_extract(result_json,'$.CutDate')=cut_date AND json_type(result_json,'$.CreatedBy')='text' AND json_extract(result_json,'$.CreatedBy')=created_by AND json_type(result_json,'$.CreatedAt')='integer' AND json_extract(result_json,'$.CreatedAt')=created_at AND json_type(result_json,'$.RequestID')='text' AND json_extract(result_json,'$.RequestID')=request_id AND json_type(result_json,'$.Reason')='text' AND json_extract(result_json,'$.Reason')=reason AND json_type(result_json,'$.IntegrationAdmission')='text' AND json_extract(result_json,'$.IntegrationAdmission')=integration_admission AND json_type(result_json,'$.FinancialEffectCents')='integer' AND json_extract(result_json,'$.FinancialEffectCents')=financial_effect_cents AND json_type(result_json,'$.Declaration.WorkspaceID')='text' AND json_extract(result_json,'$.Declaration.WorkspaceID')=workspace_id AND json_type(result_json,'$.Declaration.AccountID')='text' AND json_extract(result_json,'$.Declaration.AccountID')=account_id AND json_type(result_json,'$.Declaration.CutDate')='text' AND json_extract(result_json,'$.Declaration.CutDate')=cut_date AND json_type(result_json,'$.Declaration.CreatedBy')='text' AND json_extract(result_json,'$.Declaration.CreatedBy')=created_by AND json_type(result_json,'$.Declaration.RequestID')='text' AND json_extract(result_json,'$.Declaration.RequestID')=request_id AND json_type(result_json,'$.Declaration.Reason')='text' AND json_extract(result_json,'$.Declaration.Reason')=reason AND json_type(result_json,'$.Declaration.ExpectedAdoptionVersion')='integer' AND json_extract(result_json,'$.Declaration.ExpectedAdoptionVersion')=previous_version AND json_type(result_json,'$.Declaration.EvidenceVersion')='integer' AND json_extract(result_json,'$.Declaration.EvidenceVersion')=evidence_version AND json_type(result_json,'$.Declaration.DeclarationVersion')='integer' AND json_extract(result_json,'$.Declaration.DeclarationVersion')=declaration_version AND json_type(result_json,'$.Declaration.EvidenceToken')='text' AND json_extract(result_json,'$.Declaration.EvidenceToken')=evidence_token AND json_type(result_json,'$.Diagnostic.WorkspaceID')='text' AND json_extract(result_json,'$.Diagnostic.WorkspaceID')=workspace_id AND json_type(result_json,'$.Diagnostic.AccountID')='text' AND json_extract(result_json,'$.Diagnostic.AccountID')=account_id AND json_type(result_json,'$.Diagnostic.CutDate')='text' AND json_extract(result_json,'$.Diagnostic.CutDate')=cut_date AND json_type(result_json,'$.ObservedBalanceCents')='integer' AND json_extract(result_json,'$.ObservedBalanceCents')>=0 AND json_type(result_json,'$.ObservedBalanceVersion')='integer' AND json_extract(result_json,'$.ObservedBalanceVersion')>=0 AND json_type(result_json,'$.Coverage')='text' AND json_extract(result_json,'$.Coverage') IN ('PARTIAL','ALL_IDENTIFIED') AND json_type(result_json,'$.Items')='array' AND json_array_length(result_json,'$.Items')>0 AND json_type(result_json,'$.Declaration')='object' AND json_type(result_json,'$.Diagnostic')='object' AND json_type(result_json,'$.Declaration.ExpectedBalanceVersion')='integer' AND json_extract(result_json,'$.Declaration.ExpectedBalanceVersion')=json_extract(result_json,'$.ObservedBalanceVersion') AND json_type(result_json,'$.Diagnostic.CurrentBalanceCents')='integer' AND json_extract(result_json,'$.Diagnostic.CurrentBalanceCents')=json_extract(result_json,'$.ObservedBalanceCents') AND json_type(result_json,'$.Diagnostic.BalanceVersion')='integer' AND json_extract(result_json,'$.Diagnostic.BalanceVersion')=json_extract(result_json,'$.ObservedBalanceVersion') AND json_type(result_json,'$.Declaration.Coverage')='text' AND json_extract(result_json,'$.Declaration.Coverage')=json_extract(result_json,'$.Coverage') AND json_type(result_json,'$.Cash')='object' AND json_type(result_json,'$.Cash.Evidence')='object' AND ((json_extract(result_json,'$.Cash.Evidence.State')='UNKNOWN' AND json_type(result_json,'$.Cash.Cents')='null') OR
+ (json_extract(result_json,'$.Cash.Evidence.State')='DECLARED' AND json_type(result_json,'$.Cash.Cents')='integer' AND json_extract(result_json,'$.Cash.Cents')>=0)) AND (json_type(result_json,'$.DeclaredBalanceAtCutCents') IS NULL OR json_type(result_json,'$.DeclaredBalanceAtCutCents')='null' OR (json_type(result_json,'$.DeclaredBalanceAtCutCents')='integer' AND json_extract(result_json,'$.DeclaredBalanceAtCutCents')>=0))),0) ELSE 0 END=1),
+ integration_admission TEXT NOT NULL DEFAULT 'PENDING' CHECK(integration_admission='PENDING'),
+ financial_effect_cents INTEGER NOT NULL DEFAULT 0 CHECK(typeof(financial_effect_cents)='integer' AND financial_effect_cents=0),
+ PRIMARY KEY(workspace_id,account_id,id), UNIQUE(workspace_id,account_id,version), UNIQUE(workspace_id,account_id,request_id),
+ UNIQUE(workspace_id,account_id,id,version),
+ FOREIGN KEY(account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,account_id,previous_id,previous_version) REFERENCES investment_adoption_confirmations(workspace_id,account_id,id,version) ON DELETE RESTRICT,
+ CHECK((version=1 AND previous_id IS NULL) OR (version>1 AND previous_id IS NOT NULL))
+ );
+CREATE TABLE investment_adoption_items (
+ workspace_id TEXT NOT NULL, account_id TEXT NOT NULL, confirmation_id TEXT NOT NULL,
+ investment_id TEXT NOT NULL, position_id TEXT NOT NULL, reference_revision_id TEXT NOT NULL,
+ represented_cents INTEGER NOT NULL CHECK(typeof(represented_cents)='integer' AND represented_cents>=0),
+ economic_identity TEXT NOT NULL CHECK(length(trim(economic_identity)) BETWEEN 1 AND 200),
+ identity_basis TEXT NOT NULL CHECK(length(trim(identity_basis)) BETWEEN 1 AND 500),
+ PRIMARY KEY(workspace_id,investment_id), UNIQUE(workspace_id,account_id,economic_identity),
+ FOREIGN KEY(workspace_id,account_id,confirmation_id) REFERENCES investment_adoption_confirmations(workspace_id,account_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,position_id) REFERENCES investment_valuations(workspace_id,investment_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,account_id,reference_revision_id) REFERENCES investment_reference_revisions(workspace_id,investment_id,account_id,id) ON DELETE RESTRICT
+ );
+CREATE TABLE investment_adoption_attempts (
+ workspace_id TEXT NOT NULL, account_id TEXT NOT NULL, id TEXT NOT NULL, request_id TEXT NOT NULL CHECK(length(request_id)=36),
+ created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>0),
+ reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+ code TEXT NOT NULL CHECK(code IN ('CONFLICT','VALIDATION','NOT_FOUND','INVALID_STATUS','ADMISSION_PENDING')),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)), conflicting_confirmation_id TEXT,
+ PRIMARY KEY(workspace_id,account_id,id),
+ FOREIGN KEY(account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,account_id,conflicting_confirmation_id) REFERENCES investment_adoption_confirmations(workspace_id,account_id,id) ON DELETE RESTRICT
+ );
+CREATE TABLE investment_cancellations (
+ workspace_id TEXT NOT NULL, id TEXT NOT NULL, investment_id TEXT NOT NULL, purchase_id TEXT NOT NULL,
+ original_transaction_id TEXT NOT NULL, compensation_transaction_id TEXT NOT NULL,
+ investment_account_id TEXT NOT NULL, origin_account_id TEXT NOT NULL,
+ amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents>0),
+ investment_before_cents INTEGER NOT NULL, investment_after_cents INTEGER NOT NULL,
+ origin_before_cents INTEGER NOT NULL, origin_after_cents INTEGER NOT NULL,
+ investment_before_version INTEGER NOT NULL, investment_after_version INTEGER NOT NULL,
+ origin_before_version INTEGER NOT NULL, origin_after_version INTEGER NOT NULL,
+ created_by TEXT NOT NULL, confirmed_at INTEGER NOT NULL,
+ economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500 AND reason=trim(reason)),
+ request_id TEXT NOT NULL CHECK(length(request_id)=36),
+ preview_id TEXT NOT NULL CHECK(length(preview_id)=64 AND preview_id NOT GLOB '*[^0-9a-f]*'),
+ preview_issued_at INTEGER NOT NULL, preview_expires_at INTEGER NOT NULL,
+ evidence_hash TEXT NOT NULL CHECK(length(evidence_hash)=64 AND evidence_hash NOT GLOB '*[^0-9a-f]*'),
+ payload_version INTEGER NOT NULL CHECK(typeof(payload_version)='integer' AND payload_version=1),
+ receipt_version INTEGER NOT NULL CHECK(typeof(receipt_version)='integer' AND receipt_version=1),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+ evidence_json TEXT NOT NULL CHECK(json_valid(evidence_json)),
+ PRIMARY KEY(workspace_id,id),
+ UNIQUE(workspace_id,investment_id), UNIQUE(workspace_id,purchase_id),
+ UNIQUE(workspace_id,original_transaction_id), UNIQUE(workspace_id,compensation_transaction_id),
+ UNIQUE(workspace_id,request_id), UNIQUE(workspace_id,preview_id),
+ FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,investment_account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,purchase_id) REFERENCES investment_purchases(workspace_id,investment_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(investment_account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(origin_account_id,workspace_id) REFERENCES accounts(id,workspace_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,original_transaction_id) REFERENCES transactions(workspace_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,compensation_transaction_id) REFERENCES transactions(workspace_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ CHECK(length(workspace_id)>0 AND length(id)>0 AND length(investment_id)>0 AND length(purchase_id)>0),
+ CHECK(investment_account_id<>origin_account_id AND original_transaction_id<>compensation_transaction_id),
+ CHECK(typeof(investment_before_cents)='integer' AND typeof(investment_after_cents)='integer'
+   AND typeof(origin_before_cents)='integer' AND typeof(origin_after_cents)='integer'),
+ CHECK(typeof(investment_before_cents-amount_cents)='integer' AND investment_after_cents=investment_before_cents-amount_cents),
+ CHECK(typeof(origin_before_cents+amount_cents)='integer' AND origin_after_cents=origin_before_cents+amount_cents),
+ CHECK(typeof(investment_before_version)='integer' AND investment_before_version BETWEEN 0 AND 9223372036854775806
+   AND typeof(investment_after_version)='integer' AND investment_after_version=investment_before_version+1),
+ CHECK(typeof(origin_before_version)='integer' AND origin_before_version BETWEEN 0 AND 9223372036854775806
+   AND typeof(origin_after_version)='integer' AND origin_after_version=origin_before_version+1),
+ CHECK(typeof(confirmed_at)='integer' AND confirmed_at>0 AND typeof(preview_issued_at)='integer' AND preview_issued_at>0),
+ CHECK(typeof(preview_expires_at)='integer' AND typeof(preview_issued_at+900)='integer'
+   AND preview_expires_at=preview_issued_at+900 AND confirmed_at>=preview_issued_at AND confirmed_at<preview_expires_at)
+) WITHOUT ROWID;
+CREATE TABLE investment_purchase_reversals (
+ workspace_id TEXT NOT NULL, id TEXT NOT NULL, investment_id TEXT NOT NULL, purchase_id TEXT NOT NULL,
+ movement TEXT NOT NULL CHECK(movement IN ('TRANSFER','RECORD')),
+ original_transaction_id TEXT NOT NULL, compensation_transaction_id TEXT NOT NULL,
+ investment_account_id TEXT NOT NULL, origin_account_id TEXT NOT NULL,
+ amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents>0),
+ investment_before_cents INTEGER NOT NULL, investment_after_cents INTEGER NOT NULL,
+ origin_before_cents INTEGER NOT NULL, origin_after_cents INTEGER NOT NULL,
+ investment_before_version INTEGER NOT NULL, investment_after_version INTEGER NOT NULL,
+ origin_before_version INTEGER NOT NULL, origin_after_version INTEGER NOT NULL,
+ created_by TEXT NOT NULL, confirmed_at INTEGER NOT NULL,
+ economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500 AND reason=trim(reason)),
+ request_id TEXT NOT NULL CHECK(length(request_id)=36),
+ preview_id TEXT NOT NULL CHECK(length(preview_id)=64 AND preview_id NOT GLOB '*[^0-9a-f]*'),
+ preview_issued_at INTEGER NOT NULL, preview_expires_at INTEGER NOT NULL,
+ evidence_hash TEXT NOT NULL CHECK(length(evidence_hash)=64 AND evidence_hash NOT GLOB '*[^0-9a-f]*'),
+ payload_version INTEGER NOT NULL CHECK(typeof(payload_version)='integer' AND payload_version=1),
+ receipt_version INTEGER NOT NULL CHECK(typeof(receipt_version)='integer' AND receipt_version=1),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+ evidence_json TEXT NOT NULL CHECK(json_valid(evidence_json)),
+ PRIMARY KEY(workspace_id,id),
+ UNIQUE(workspace_id,purchase_id), UNIQUE(workspace_id,request_id), UNIQUE(workspace_id,preview_id),
+ FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,investment_account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,purchase_id) REFERENCES investment_purchases(workspace_id,investment_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ CHECK(length(workspace_id)>0 AND length(id)>0 AND length(investment_id)>0 AND length(purchase_id)>0),
+ CHECK(length(investment_account_id)>0 AND purchase_id<>'initial:'||investment_id),
+ CHECK(typeof(investment_before_cents)='integer' AND typeof(investment_after_cents)='integer'
+   AND typeof(origin_before_cents)='integer' AND typeof(origin_after_cents)='integer'),
+ CHECK(typeof(investment_before_version)='integer' AND investment_before_version BETWEEN 0 AND 9223372036854775806
+   AND typeof(investment_after_version)='integer' AND investment_after_version BETWEEN 0 AND 9223372036854775806
+   AND typeof(origin_before_version)='integer' AND origin_before_version BETWEEN 0 AND 9223372036854775806
+   AND typeof(origin_after_version)='integer' AND origin_after_version BETWEEN 0 AND 9223372036854775806),
+ CHECK((movement='RECORD' AND original_transaction_id='' AND compensation_transaction_id='' AND origin_account_id=''
+   AND investment_before_cents=investment_after_cents AND origin_before_cents=origin_after_cents
+   AND investment_before_version=investment_after_version AND origin_before_version=origin_after_version)
+  OR (movement='TRANSFER' AND length(original_transaction_id)>0 AND length(compensation_transaction_id)>0
+   AND investment_account_id<>origin_account_id AND original_transaction_id<>compensation_transaction_id
+   AND typeof(investment_before_cents-amount_cents)='integer' AND investment_after_cents=investment_before_cents-amount_cents
+   AND typeof(origin_before_cents+amount_cents)='integer' AND origin_after_cents=origin_before_cents+amount_cents
+   AND investment_after_version=investment_before_version+1 AND origin_after_version=origin_before_version+1)),
+ CHECK(typeof(confirmed_at)='integer' AND confirmed_at>0 AND typeof(preview_issued_at)='integer' AND preview_issued_at>0),
+ CHECK(typeof(preview_expires_at)='integer' AND typeof(preview_issued_at+900)='integer'
+   AND preview_expires_at=preview_issued_at+900 AND confirmed_at>=preview_issued_at AND confirmed_at<preview_expires_at)
+) WITHOUT ROWID;
+CREATE TABLE investment_record_cancellations (
+ workspace_id TEXT NOT NULL, id TEXT NOT NULL, investment_id TEXT NOT NULL, purchase_id TEXT NOT NULL,
+ investment_account_id TEXT NOT NULL,
+ amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents>0),
+ investment_before_cents INTEGER NOT NULL, investment_after_cents INTEGER NOT NULL,
+ investment_before_version INTEGER NOT NULL, investment_after_version INTEGER NOT NULL,
+ created_by TEXT NOT NULL, confirmed_at INTEGER NOT NULL,
+ economic_date TEXT NOT NULL CHECK(COALESCE(typeof(economic_date)='text' AND length(CAST(economic_date AS BLOB))=10 AND
+	 economic_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND
+	 CAST(substr(economic_date,1,4) AS INTEGER) BETWEEN 1 AND 9999 AND
+	 CAST(substr(economic_date,6,2) AS INTEGER) BETWEEN 1 AND 12 AND
+	 CAST(substr(economic_date,9,2) AS INTEGER) BETWEEN 1 AND CASE CAST(substr(economic_date,6,2) AS INTEGER)
+	 WHEN 2 THEN 28+(CAST(substr(economic_date,1,4) AS INTEGER)%4=0 AND (CAST(substr(economic_date,1,4) AS INTEGER)%100!=0 OR CAST(substr(economic_date,1,4) AS INTEGER)%400=0))
+	 WHEN 4 THEN 30 WHEN 6 THEN 30 WHEN 9 THEN 30 WHEN 11 THEN 30 ELSE 31 END,0)=1),
+ reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500 AND reason=trim(reason)),
+ request_id TEXT NOT NULL CHECK(length(request_id)=36),
+ preview_id TEXT NOT NULL CHECK(length(preview_id)=64 AND preview_id NOT GLOB '*[^0-9a-f]*'),
+ preview_issued_at INTEGER NOT NULL, preview_expires_at INTEGER NOT NULL,
+ evidence_hash TEXT NOT NULL CHECK(length(evidence_hash)=64 AND evidence_hash NOT GLOB '*[^0-9a-f]*'),
+ payload_version INTEGER NOT NULL CHECK(typeof(payload_version)='integer' AND payload_version=1),
+ receipt_version INTEGER NOT NULL CHECK(typeof(receipt_version)='integer' AND receipt_version=1),
+ payload_json TEXT NOT NULL CHECK(json_valid(payload_json)),
+ evidence_json TEXT NOT NULL CHECK(json_valid(evidence_json)),
+ PRIMARY KEY(workspace_id,id),
+ UNIQUE(workspace_id,investment_id), UNIQUE(workspace_id,purchase_id),
+ UNIQUE(workspace_id,request_id), UNIQUE(workspace_id,preview_id),
+ FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,investment_account_id) REFERENCES investments(workspace_id,id,account_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(workspace_id,investment_id,purchase_id) REFERENCES investment_purchases(workspace_id,investment_id,id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+ CHECK(length(workspace_id)>0 AND length(id)>0 AND length(investment_id)>0 AND length(purchase_id)>0),
+ CHECK(length(investment_account_id)>0 AND purchase_id='initial:'||investment_id),
+ CHECK(typeof(investment_before_cents)='integer' AND typeof(investment_after_cents)='integer'
+   AND investment_after_cents=investment_before_cents),
+ CHECK(typeof(investment_before_version)='integer' AND investment_before_version BETWEEN 0 AND 9223372036854775806
+   AND typeof(investment_after_version)='integer' AND investment_after_version=investment_before_version),
+ CHECK(typeof(confirmed_at)='integer' AND confirmed_at>0 AND typeof(preview_issued_at)='integer' AND preview_issued_at>0),
+ CHECK(typeof(preview_expires_at)='integer' AND typeof(preview_issued_at+900)='integer'
+   AND preview_expires_at=preview_issued_at+900 AND confirmed_at>=preview_issued_at AND confirmed_at<preview_expires_at)
+) WITHOUT ROWID;
+CREATE VIEW investment_adjustment_economic_dates AS
+ SELECT workspace_id,account_id,adjustment_id,economic_at FROM investment_financial_adjustments
+ UNION ALL SELECT workspace_id,account_id,adjustment_id,economic_at FROM investment_settlement_applications WHERE adjustment_id IS NOT NULL;
+CREATE VIEW financial_transactions AS SELECT * FROM transactions WHERE effect_mode='STANDARD';
+CREATE TRIGGER trg_recurring_rules_no_active_parent_insert
+BEFORE INSERT ON recurring_rules
+WHEN NEW.parent_rule_id IS NOT NULL AND (
+    SELECT active FROM recurring_rules WHERE id = NEW.parent_rule_id
+) = 1
+BEGIN
+    SELECT RAISE(ABORT, 'active rule cannot have children');
+END;
+CREATE TRIGGER trg_recurring_rules_no_active_parent_update
+BEFORE UPDATE OF parent_rule_id ON recurring_rules
+WHEN NEW.parent_rule_id IS NOT NULL
+ AND NEW.parent_rule_id != COALESCE(OLD.parent_rule_id, '')
+ AND (
+    SELECT active FROM recurring_rules WHERE id = NEW.parent_rule_id
+) = 1
+BEGIN
+    SELECT RAISE(ABORT, 'active rule cannot have children');
+END;
+CREATE TRIGGER trg_recurring_rules_no_reactivation_with_children
+BEFORE UPDATE OF active ON recurring_rules
+WHEN NEW.active = 1 AND OLD.active = 0 AND (
+    SELECT COUNT(1) FROM recurring_rules WHERE parent_rule_id = OLD.id
+) > 0
+BEGIN
+    SELECT RAISE(ABORT, 'active rule cannot have children');
+END;
+CREATE TRIGGER trg_recurring_occurrence_blocks_no_transaction
+BEFORE INSERT ON recurring_occurrence_blocks
+WHEN EXISTS (
+    SELECT 1 FROM transactions t
+    WHERE t.workspace_id = NEW.workspace_id
+      AND t.series_id = NEW.series_id
+      AND t.recurrence_sequence = NEW.recurrence_sequence
+)
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence terminal conflict: transaction exists');
+END;
+CREATE TRIGGER trg_recurring_occurrence_blocks_no_skip
+BEFORE INSERT ON recurring_occurrence_blocks
+WHEN EXISTS (
+    SELECT 1 FROM recurring_occurrence_skips s
+    WHERE s.workspace_id = NEW.workspace_id
+      AND s.series_id = NEW.series_id
+      AND s.recurrence_sequence = NEW.recurrence_sequence
+)
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence terminal conflict: manual skip exists');
+END;
+CREATE TRIGGER trg_transactions_no_recurring_terminal_insert
+BEFORE INSERT ON transactions
+WHEN NEW.series_id IS NOT NULL
+ AND NEW.recurrence_sequence IS NOT NULL
+ AND (
+    EXISTS (
+        SELECT 1 FROM recurring_occurrence_skips s
+        WHERE s.workspace_id = NEW.workspace_id
+          AND s.series_id = NEW.series_id
+          AND s.recurrence_sequence = NEW.recurrence_sequence
+    )
+    OR EXISTS (
+        SELECT 1 FROM recurring_occurrence_blocks b
+        WHERE b.workspace_id = NEW.workspace_id
+          AND b.series_id = NEW.series_id
+          AND b.recurrence_sequence = NEW.recurrence_sequence
+    )
+ )
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence terminal conflict: tombstone exists');
+END;
+CREATE TRIGGER trg_transactions_no_recurring_terminal_update
+BEFORE UPDATE OF workspace_id, series_id, recurrence_sequence ON transactions
+WHEN NEW.series_id IS NOT NULL
+ AND NEW.recurrence_sequence IS NOT NULL
+ AND (
+    EXISTS (
+        SELECT 1 FROM recurring_occurrence_skips s
+        WHERE s.workspace_id = NEW.workspace_id
+          AND s.series_id = NEW.series_id
+          AND s.recurrence_sequence = NEW.recurrence_sequence
+    )
+    OR EXISTS (
+        SELECT 1 FROM recurring_occurrence_blocks b
+        WHERE b.workspace_id = NEW.workspace_id
+          AND b.series_id = NEW.series_id
+          AND b.recurrence_sequence = NEW.recurrence_sequence
+    )
+ )
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence terminal conflict: tombstone exists');
+END;
+CREATE TRIGGER trg_recurring_occurrence_skips_no_block_insert
+BEFORE INSERT ON recurring_occurrence_skips
+WHEN EXISTS (
+    SELECT 1 FROM recurring_occurrence_blocks b
+    WHERE b.workspace_id = NEW.workspace_id
+      AND b.series_id = NEW.series_id
+      AND b.recurrence_sequence = NEW.recurrence_sequence
+)
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence terminal conflict: frozen block exists');
+END;
+CREATE TRIGGER trg_recurring_occurrence_skips_no_block_update
+BEFORE UPDATE OF workspace_id, series_id, recurrence_sequence ON recurring_occurrence_skips
+WHEN EXISTS (
+    SELECT 1 FROM recurring_occurrence_blocks b
+    WHERE b.workspace_id = NEW.workspace_id
+      AND b.series_id = NEW.series_id
+      AND b.recurrence_sequence = NEW.recurrence_sequence
+)
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence terminal conflict: frozen block exists');
+END;
+CREATE TRIGGER trg_recurring_occurrence_blocks_immutable_update
+BEFORE UPDATE ON recurring_occurrence_blocks
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence block is immutable');
+END;
+CREATE TRIGGER trg_recurring_occurrence_blocks_immutable_delete
+BEFORE DELETE ON recurring_occurrence_blocks
+BEGIN
+    SELECT RAISE(ABORT, 'recurring occurrence block is immutable');
+END;
+CREATE TRIGGER trg_invoice_refunds_validate_insert
+		BEFORE INSERT ON invoice_refunds
+		FOR EACH ROW
+		WHEN NEW.reversed_at IS NULL AND NOT EXISTS (
+			SELECT 1
+			FROM invoices i
+			JOIN accounts a ON a.id = i.account_id
+			WHERE i.id = NEW.invoice_id
+			  AND a.workspace_id = NEW.workspace_id
+			  AND a.type = 'CREDIT_CARD'
+			  AND i.status IN ('OPEN', 'CLOSED')
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'invalid invoice refund');
+		END;
+CREATE TRIGGER trg_invoice_refunds_no_overpay
+		BEFORE INSERT ON invoice_refunds
+		FOR EACH ROW
+		WHEN NEW.reversed_at IS NULL AND NEW.amount_cents + COALESCE((
+			SELECT SUM(ir.amount_cents)
+			FROM invoice_refunds ir
+			WHERE ir.workspace_id = NEW.workspace_id
+			  AND ir.invoice_id = NEW.invoice_id
+			  AND ir.reversed_at IS NULL
+		), 0) > COALESCE((
+			SELECT SUM(t.amount - COALESCE((
+				SELECT SUM(tr.amount_cents)
+				FROM transaction_refunds tr
+				WHERE tr.workspace_id = t.workspace_id
+				  AND tr.transaction_id = t.id
+				  AND tr.reversed_at IS NULL
+			), 0))
+			FROM transactions t
+			WHERE t.workspace_id = NEW.workspace_id
+			  AND t.invoice_id = NEW.invoice_id
+			  AND t.type = 'EXPENSE'
+		), 0) - COALESCE((
+			SELECT CASE
+				WHEN EXISTS (
+					SELECT 1 FROM invoice_payments ip_lineage
+					WHERE ip_lineage.workspace_id = NEW.workspace_id
+					  AND ip_lineage.invoice_id = NEW.invoice_id
+				) THEN COALESCE((
+					SELECT SUM(ip_active.amount_cents)
+					FROM invoice_payments ip_active
+					WHERE ip_active.workspace_id = NEW.workspace_id
+					  AND ip_active.invoice_id = NEW.invoice_id
+					  AND ip_active.reversed_at IS NULL
+				), 0)
+				ELSE COALESCE(i.paid_amount, 0)
+			END
+			FROM invoices i
+			WHERE i.id = NEW.invoice_id
+		), 0)
+		BEGIN
+			SELECT RAISE(ABORT, 'invoice refund exceeds pending balance');
+		END;
+CREATE TRIGGER trg_invoice_refunds_immutable_update
+		BEFORE UPDATE OF workspace_id, invoice_id, amount_cents, description, created_by, created_at ON invoice_refunds
+		FOR EACH ROW
+		BEGIN
+			SELECT RAISE(ABORT, 'invoice refund audit fields are immutable');
+		END;
+CREATE TRIGGER trg_invoice_refunds_no_delete
+		BEFORE DELETE ON invoice_refunds
+		FOR EACH ROW
+		BEGIN
+			SELECT RAISE(ABORT, 'invoice refunds must be reversed, not deleted');
+		END;
+CREATE TRIGGER trg_accounts_balance_version_limit
+		BEFORE UPDATE OF current_balance ON accounts
+		WHEN OLD.balance_version >= 9223372036854775807
+		BEGIN SELECT RAISE(ABORT, 'account balance version exhausted'); END;
+CREATE TRIGGER trg_accounts_balance_version
+		AFTER UPDATE OF current_balance ON accounts
+		BEGIN
+			UPDATE accounts SET balance_version = OLD.balance_version + 1 WHERE id = NEW.id;
+		END;
+CREATE TRIGGER trg_balance_adjustments_validate
+		BEFORE INSERT ON account_balance_adjustments
+		WHEN NOT EXISTS (
+			SELECT 1 FROM accounts a WHERE a.id = NEW.account_id AND a.workspace_id = NEW.workspace_id
+			AND a.type != 'CREDIT_CARD' AND a.archived_at IS NULL
+			AND a.balance_version = NEW.expected_version AND a.current_balance = NEW.before_balance
+		)
+		BEGIN SELECT RAISE(ABORT, 'stale account balance adjustment'); END;
+CREATE TRIGGER trg_balance_adjustments_immutable
+		BEFORE UPDATE ON account_balance_adjustments
+		BEGIN SELECT RAISE(ABORT, 'account balance adjustment is immutable'); END;
+CREATE TRIGGER trg_balance_adjustments_no_delete
+		BEFORE DELETE ON account_balance_adjustments
+		WHEN EXISTS (SELECT 1 FROM accounts WHERE id = OLD.account_id)
+		AND EXISTS (SELECT 1 FROM workspaces WHERE id = OLD.workspace_id)
+		BEGIN SELECT RAISE(ABORT, 'account balance adjustment is immutable'); END;
+CREATE TRIGGER trg_investments_validate_insert
+		BEFORE INSERT ON investments
+		FOR EACH ROW
+		WHEN NOT EXISTS (
+			SELECT 1
+			FROM accounts a
+			WHERE a.id = NEW.account_id
+			  AND a.workspace_id = NEW.workspace_id
+			  AND a.type = 'INVESTMENT'
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'invalid investment account');
+		END;
+CREATE TRIGGER trg_investments_immutable_keys
+		BEFORE UPDATE ON investments
+		FOR EACH ROW
+		WHEN NEW.id              IS NOT OLD.id
+		  OR NEW.workspace_id    IS NOT OLD.workspace_id
+		  OR NEW.account_id      IS NOT OLD.account_id
+		  OR NEW.principal_cents IS NOT OLD.principal_cents
+		  OR NEW.applied_date    IS NOT OLD.applied_date
+		  OR NEW.created_by      IS NOT OLD.created_by
+		  OR NEW.created_at      IS NOT OLD.created_at
+		BEGIN
+			SELECT RAISE(ABORT, 'investment identity is immutable');
+		END;
+CREATE TRIGGER trg_investment_valuations_validate_insert
+		BEFORE INSERT ON investment_valuations
+		FOR EACH ROW
+		WHEN NOT EXISTS (
+			SELECT 1
+			FROM investments i
+			WHERE i.id = NEW.investment_id
+			  AND i.workspace_id = NEW.workspace_id
+			  AND i.status = 'ATIVA'
+			  AND NEW.valuation_date >= i.applied_date
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'invalid investment valuation');
+		END;
+CREATE TRIGGER trg_investment_valuations_validate_update
+		BEFORE UPDATE ON investment_valuations
+		FOR EACH ROW
+		WHEN NOT EXISTS (
+			SELECT 1
+			FROM investments i
+			WHERE i.id = NEW.investment_id
+			  AND i.workspace_id = NEW.workspace_id
+			  AND i.status = 'ATIVA'
+			  AND NEW.valuation_date >= i.applied_date
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'invalid investment valuation');
+		END;
+CREATE TRIGGER trg_investment_valuations_immutable_keys
+		BEFORE UPDATE ON investment_valuations
+		FOR EACH ROW
+		WHEN NEW.id             IS NOT OLD.id
+		  OR NEW.workspace_id   IS NOT OLD.workspace_id
+		  OR NEW.investment_id  IS NOT OLD.investment_id
+		  OR NEW.valuation_date IS NOT OLD.valuation_date
+		  OR NEW.created_by     IS NOT OLD.created_by
+		  OR NEW.created_at     IS NOT OLD.created_at
+		BEGIN
+			SELECT RAISE(ABORT, 'investment valuation identity is immutable');
+		END;
+CREATE TRIGGER trg_transaction_refunds_immutable_identity
+		BEFORE UPDATE OF amount_cents, workspace_id, transaction_id ON transaction_refunds
+		FOR EACH ROW
+		BEGIN
+			SELECT RAISE(ABORT, 'transaction refund identity and amount are immutable');
+		END;
+CREATE TRIGGER trg_transaction_refunds_no_reactivation
+		BEFORE UPDATE OF reversed_at, reversed_by ON transaction_refunds
+		FOR EACH ROW WHEN OLD.reversed_at IS NOT NULL
+		BEGIN
+			SELECT RAISE(ABORT, 'reversed transaction refund is immutable');
+		END;
+CREATE TRIGGER trg_transaction_refunds_no_direct_delete
+		BEFORE DELETE ON transaction_refunds
+		FOR EACH ROW
+		WHEN EXISTS (
+			SELECT 1 FROM transactions t
+			WHERE t.id = OLD.transaction_id AND t.workspace_id = OLD.workspace_id
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'direct transaction refund delete not allowed');
+		END;
+CREATE TRIGGER trg_transaction_refunds_validate_insert
+		BEFORE INSERT ON transaction_refunds
+		FOR EACH ROW
+		WHEN typeof(NEW.amount_cents) != 'integer'
+		  OR NEW.amount_cents <= 0
+		  OR NEW.reversed_at IS NOT NULL
+		  OR NEW.reversed_by IS NOT NULL
+		  OR NOT EXISTS (
+			SELECT 1 FROM transactions t
+			JOIN invoices i ON i.id = t.invoice_id AND i.account_id = t.account_id
+			JOIN accounts a ON a.id = i.account_id AND a.workspace_id = t.workspace_id
+			WHERE t.id = NEW.transaction_id AND t.workspace_id = NEW.workspace_id
+			  AND t.type = 'EXPENSE'
+			  AND typeof(t.amount) = 'integer' AND t.amount > 0
+		  )
+		  OR NOT (COALESCE((
+		WITH RECURSIVE
+		ordered AS (
+			SELECT ROW_NUMBER() OVER (ORDER BY source_order, id) AS n, amount_cents
+			FROM (SELECT 0 AS source_order, '' AS id, NEW.amount_cents AS amount_cents UNION ALL SELECT 1 AS source_order, r.id, r.amount_cents
+		FROM transaction_refunds r
+		WHERE r.transaction_id = NEW.transaction_id AND r.workspace_id = NEW.workspace_id
+		  AND r.reversed_at IS NULL)
+		),
+		remaining(n, cents) AS (
+			SELECT 0, (SELECT t.amount FROM transactions t WHERE t.id = NEW.transaction_id AND t.workspace_id = NEW.workspace_id)
+			UNION ALL
+			SELECT o.n, CASE
+				WHEN typeof(o.amount_cents) = 'integer'
+				 AND o.amount_cents > 0 AND o.amount_cents <= remaining.cents
+				THEN remaining.cents - o.amount_cents ELSE -1 END
+			FROM remaining JOIN ordered o ON o.n = remaining.n + 1
+			WHERE remaining.cents >= 0
+		)
+		SELECT (SELECT MAX(n) FROM remaining) = (SELECT COUNT(*) FROM ordered)
+		  AND NOT EXISTS (SELECT 1 FROM remaining WHERE cents < 0)
+	), 0))
+		BEGIN
+			SELECT RAISE(ABORT, 'invalid transaction refund');
+		END;
+CREATE TRIGGER trg_transactions_refund_floor
+		BEFORE UPDATE OF amount ON transactions
+		FOR EACH ROW
+		WHEN EXISTS (
+			SELECT 1 FROM transaction_refunds r
+			WHERE r.transaction_id = OLD.id AND r.workspace_id = OLD.workspace_id
+		)
+		AND (typeof(NEW.amount) != 'integer' OR NEW.amount <= 0 OR NOT (COALESCE((
+		WITH RECURSIVE
+		ordered AS (
+			SELECT ROW_NUMBER() OVER (ORDER BY source_order, id) AS n, amount_cents
+			FROM (SELECT 1 AS source_order, r.id, r.amount_cents
+		FROM transaction_refunds r
+		WHERE r.transaction_id = OLD.id AND r.workspace_id = OLD.workspace_id
+		  AND r.reversed_at IS NULL)
+		),
+		remaining(n, cents) AS (
+			SELECT 0, NEW.amount
+			UNION ALL
+			SELECT o.n, CASE
+				WHEN typeof(o.amount_cents) = 'integer'
+				 AND o.amount_cents > 0 AND o.amount_cents <= remaining.cents
+				THEN remaining.cents - o.amount_cents ELSE -1 END
+			FROM remaining JOIN ordered o ON o.n = remaining.n + 1
+			WHERE remaining.cents >= 0
+		)
+		SELECT (SELECT MAX(n) FROM remaining) = (SELECT COUNT(*) FROM ordered)
+		  AND NOT EXISTS (SELECT 1 FROM remaining WHERE cents < 0)
+	), 0)))
+		BEGIN
+			SELECT RAISE(ABORT, 'transaction amount below active refunds or invalid type');
+		END;
+CREATE TRIGGER trg_transactions_refund_parent_identity
+		BEFORE UPDATE OF workspace_id, type, invoice_id, account_id ON transactions
+		FOR EACH ROW
+		WHEN EXISTS (
+			SELECT 1 FROM transaction_refunds r
+			WHERE r.transaction_id = OLD.id AND r.workspace_id = OLD.workspace_id
+		)
+		AND (
+			NEW.workspace_id != OLD.workspace_id
+			OR NEW.type != 'EXPENSE'
+			OR NEW.invoice_id IS NULL
+			OR NOT EXISTS (
+				SELECT 1 FROM invoices i
+				JOIN accounts a ON a.id = i.account_id AND a.workspace_id = NEW.workspace_id
+				WHERE i.id = NEW.invoice_id AND i.account_id = NEW.account_id
+			)
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'transaction refund parent identity would become invalid');
+		END;
+CREATE TRIGGER trg_accounts_refund_workspace_identity
+		BEFORE UPDATE OF workspace_id ON accounts
+		FOR EACH ROW WHEN NEW.workspace_id IS NOT OLD.workspace_id
+		BEGIN
+			SELECT RAISE(ABORT, 'account workspace is immutable');
+		END;
+CREATE TRIGGER trg_invoices_refund_account_identity
+		BEFORE UPDATE OF account_id ON invoices
+		FOR EACH ROW WHEN NEW.account_id IS NOT OLD.account_id
+		BEGIN
+			SELECT RAISE(ABORT, 'invoice account is immutable');
+		END;
+CREATE TRIGGER trg_investment_purchases_validate_insert
+	BEFORE INSERT ON investment_purchases FOR EACH ROW
+	WHEN EXISTS (SELECT 1 FROM investment_purchases p WHERE p.workspace_id = NEW.workspace_id AND (p.id = NEW.id OR (NEW.is_initial = 1 AND p.investment_id = NEW.investment_id AND p.is_initial = 1)))
+	OR NOT EXISTS (SELECT 1 FROM investments i WHERE i.workspace_id = NEW.workspace_id AND i.id = NEW.investment_id
+		AND ((NEW.is_initial = 1 AND NEW.purchase_date = i.applied_date AND NEW.principal_cents = i.principal_cents AND NEW.created_by = i.created_by AND NEW.created_at = i.created_at)
+		OR (NEW.is_initial = 0 AND NEW.conditions_source = 'RECORDED' AND i.status = 'ATIVA' AND i.archived_at IS NULL AND NEW.purchase_date >= i.applied_date)))
+	OR COALESCE((SELECT SUM(p.principal_cents) FROM investment_purchases p WHERE p.workspace_id = NEW.workspace_id AND p.investment_id = NEW.investment_id), 0) > 9223372036854775807 - NEW.principal_cents
+	BEGIN SELECT RAISE(ABORT, 'invalid investment purchase'); END;
+CREATE TRIGGER trg_investment_purchases_immutable
+	BEFORE UPDATE ON investment_purchases FOR EACH ROW
+	BEGIN SELECT RAISE(ABORT, 'investment purchase is immutable'); END;
+CREATE TRIGGER trg_investments_initial_purchase
+	AFTER INSERT ON investments FOR EACH ROW
+	BEGIN
+		INSERT INTO investment_purchases (id, workspace_id, investment_id, purchase_date, principal_cents, kind, institution, maturity_date, tax_regime, conditions_note, conditions_source, is_initial, created_by, created_at)
+		VALUES ('initial:' || NEW.id, NEW.workspace_id, NEW.id, NEW.applied_date, NEW.principal_cents, NEW.kind, NEW.institution, NEW.maturity_date, NEW.tax_regime, NEW.yield_note, 'RECORDED', 1, NEW.created_by, NEW.created_at);
+	END;
+CREATE TRIGGER trg_reference_revision_insert BEFORE INSERT ON investment_reference_revisions
+		 WHEN EXISTS(SELECT 1 FROM investment_reference_revisions r WHERE r.workspace_id=NEW.workspace_id AND r.investment_id=NEW.investment_id AND
+		 (r.id=NEW.id OR r.version=NEW.version OR r.request_id=NEW.request_id OR (r.position_id=NEW.position_id AND r.position_version=NEW.position_version)))
+		 OR (NEW.version>1 AND NOT EXISTS(SELECT 1 FROM investment_reference_revisions p WHERE p.workspace_id=NEW.workspace_id AND p.investment_id=NEW.investment_id AND p.id=NEW.previous_revision_id AND p.reference_id=NEW.reference_id AND p.version=NEW.expected_version))
+		 BEGIN SELECT RAISE(ABORT,'invalid reference revision chain'); END;
+CREATE TRIGGER trg_reference_coverage_insert BEFORE INSERT ON investment_reference_coverage
+		 WHEN EXISTS(SELECT 1 FROM investment_reference_coverage c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id AND c.revision_id=NEW.revision_id AND c.kind=NEW.kind AND c.operation_id=NEW.operation_id)
+		 BEGIN SELECT RAISE(ABORT,'immutable reference coverage'); END;
+CREATE TRIGGER trg_investment_reference_revisions_UPDATE BEFORE UPDATE ON investment_reference_revisions BEGIN SELECT RAISE(ABORT,'immutable investment reference'); END;
+CREATE TRIGGER trg_investment_reference_revisions_DELETE BEFORE DELETE ON investment_reference_revisions BEGIN SELECT RAISE(ABORT,'immutable investment reference'); END;
+CREATE TRIGGER trg_investment_reference_coverage_UPDATE BEFORE UPDATE ON investment_reference_coverage BEGIN SELECT RAISE(ABORT,'immutable investment reference'); END;
+CREATE TRIGGER trg_investment_reference_coverage_DELETE BEFORE DELETE ON investment_reference_coverage BEGIN SELECT RAISE(ABORT,'immutable investment reference'); END;
+CREATE TRIGGER trg_financial_revision_chain BEFORE INSERT ON investment_financial_revisions
+		 WHEN EXISTS(SELECT 1 FROM investment_financial_revisions WHERE workspace_id=NEW.workspace_id AND investment_id=NEW.investment_id AND (id=NEW.id OR request_id=NEW.request_id))
+		 OR NEW.version != (SELECT COALESCE(MAX(version),0)+1 FROM investment_financial_revisions WHERE workspace_id=NEW.workspace_id AND investment_id=NEW.investment_id)
+		 OR (NEW.version>1 AND NOT EXISTS(SELECT 1 FROM investment_financial_revisions p WHERE p.workspace_id=NEW.workspace_id AND p.investment_id=NEW.investment_id AND p.id=NEW.previous_id AND p.version=NEW.version-1 AND p.reference_revision_id=NEW.reference_revision_id))
+		 BEGIN SELECT RAISE(ABORT,'invalid financial revision chain'); END;
+CREATE TRIGGER trg_investment_financial_revisions_UPDATE BEFORE UPDATE ON investment_financial_revisions BEGIN SELECT RAISE(ABORT,'immutable investment integration'); END;
+CREATE TRIGGER trg_investment_financial_revisions_DELETE BEFORE DELETE ON investment_financial_revisions BEGIN SELECT RAISE(ABORT,'immutable investment integration'); END;
+CREATE TRIGGER trg_investment_financial_adjustments_UPDATE BEFORE UPDATE ON investment_financial_adjustments BEGIN SELECT RAISE(ABORT,'immutable investment integration'); END;
+CREATE TRIGGER trg_investment_financial_adjustments_DELETE BEFORE DELETE ON investment_financial_adjustments BEGIN SELECT RAISE(ABORT,'immutable investment integration'); END;
+CREATE TRIGGER trg_investment_purchase_funding_UPDATE BEFORE UPDATE ON investment_purchase_funding BEGIN SELECT RAISE(ABORT,'immutable investment integration'); END;
+CREATE TRIGGER trg_investment_purchase_funding_DELETE BEFORE DELETE ON investment_purchase_funding BEGIN SELECT RAISE(ABORT,'immutable investment integration'); END;
+CREATE TRIGGER trg_financial_adjustment_insert BEFORE INSERT ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_financial_adjustments WHERE adjustment_id=NEW.adjustment_id OR (workspace_id=NEW.workspace_id AND reverses_id=NEW.reverses_id)) BEGIN SELECT RAISE(ABORT,'immutable integration link'); END;
+CREATE TRIGGER trg_purchase_funding_insert BEFORE INSERT ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_purchase_funding WHERE workspace_id=NEW.workspace_id AND transaction_id=NEW.transaction_id AND investment_id=NEW.investment_id AND purchase_id=NEW.purchase_id) BEGIN SELECT RAISE(ABORT,'immutable purchase funding'); END;
+CREATE TRIGGER trg_settlement_chain BEFORE INSERT ON investment_settlement_revisions
+		 WHEN EXISTS(SELECT 1 FROM investment_settlement_revisions WHERE workspace_id=NEW.workspace_id AND (request_id=NEW.request_id OR id=NEW.id))
+		 OR NEW.version!=(SELECT COALESCE(MAX(version),0)+1 FROM investment_settlement_revisions WHERE workspace_id=NEW.workspace_id AND investment_id=NEW.investment_id AND withdrawal_id=NEW.withdrawal_id)
+		 OR (NEW.version>1 AND NOT EXISTS(SELECT 1 FROM investment_settlement_revisions p WHERE p.workspace_id=NEW.workspace_id AND p.investment_id=NEW.investment_id AND p.withdrawal_id=NEW.withdrawal_id AND p.id=NEW.previous_id AND p.version=NEW.version-1 AND p.state!='CONCILIADA'))
+		 BEGIN SELECT RAISE(ABORT,'invalid settlement revision chain'); END;
+CREATE TRIGGER trg_settlement_receipt_insert BEFORE INSERT ON investment_settlement_receipts
+		 WHEN EXISTS(SELECT 1 FROM investment_settlement_receipts WHERE workspace_id=NEW.workspace_id AND investment_id=NEW.investment_id AND withdrawal_id=NEW.withdrawal_id AND transaction_id=NEW.transaction_id)
+		 BEGIN SELECT RAISE(ABORT,'immutable settlement receipt'); END;
+CREATE TRIGGER trg_settlement_receipt_capacity BEFORE INSERT ON investment_settlement_receipts
+		 WHEN NEW.amount_cents > (SELECT amount FROM transactions WHERE workspace_id=NEW.workspace_id AND id=NEW.transaction_id) -
+		 COALESCE((SELECT SUM(amount_cents) FROM investment_settlement_receipts WHERE workspace_id=NEW.workspace_id AND transaction_id=NEW.transaction_id),0)
+		 OR EXISTS(SELECT 1 FROM investment_settlement_receipts WHERE workspace_id=NEW.workspace_id AND transaction_id=NEW.transaction_id AND snapshot_json!=NEW.snapshot_json)
+		 BEGIN SELECT RAISE(ABORT,'settlement receipt capacity or evidence conflict'); END;
+CREATE TRIGGER trg_investment_settlement_revisions_UPDATE BEFORE UPDATE ON investment_settlement_revisions BEGIN SELECT RAISE(ABORT,'immutable settlement evidence'); END;
+CREATE TRIGGER trg_investment_settlement_revisions_DELETE BEFORE DELETE ON investment_settlement_revisions BEGIN SELECT RAISE(ABORT,'immutable settlement evidence'); END;
+CREATE TRIGGER trg_investment_settlement_receipts_UPDATE BEFORE UPDATE ON investment_settlement_receipts BEGIN SELECT RAISE(ABORT,'immutable settlement evidence'); END;
+CREATE TRIGGER trg_investment_settlement_receipts_DELETE BEFORE DELETE ON investment_settlement_receipts BEGIN SELECT RAISE(ABORT,'immutable settlement evidence'); END;
+CREATE TRIGGER trg_settlement_application_insert BEFORE INSERT ON investment_settlement_applications
+ WHEN EXISTS(SELECT 1 FROM investment_settlement_applications WHERE workspace_id=NEW.workspace_id AND (id=NEW.id OR request_id=NEW.request_id OR (investment_id=NEW.investment_id AND withdrawal_id=NEW.withdrawal_id)))
+ OR EXISTS(SELECT 1 FROM investment_financial_adjustments WHERE adjustment_id=NEW.adjustment_id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_prior_effects WHERE adjustment_id=NEW.adjustment_id)
+ BEGIN SELECT RAISE(ABORT,'settlement already applied'); END;
+CREATE TRIGGER trg_settlement_effect_insert BEFORE INSERT ON investment_settlement_prior_effects
+ WHEN EXISTS(SELECT 1 FROM investment_settlement_prior_effects WHERE workspace_id=NEW.workspace_id AND (adjustment_id=NEW.adjustment_id OR transaction_id=NEW.transaction_id))
+ OR EXISTS(SELECT 1 FROM investment_financial_adjustments WHERE adjustment_id=NEW.adjustment_id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_applications WHERE adjustment_id=NEW.adjustment_id)
+ BEGIN SELECT RAISE(ABORT,'effect already attributed'); END;
+CREATE TRIGGER trg_settlement_protect_financial_chain BEFORE INSERT ON investment_financial_revisions
+ WHEN EXISTS(SELECT 1 FROM investment_settlement_applications WHERE workspace_id=NEW.workspace_id AND investment_id=NEW.investment_id)
+ BEGIN SELECT RAISE(ABORT,'applied settlement requires coordinated compensation'); END;
+CREATE TRIGGER trg_settlement_protect_reference BEFORE INSERT ON investment_reference_revisions
+ WHEN EXISTS(SELECT 1 FROM investment_settlement_applications WHERE workspace_id=NEW.workspace_id AND investment_id=NEW.investment_id)
+ BEGIN SELECT RAISE(ABORT,'applied settlement reference is sealed'); END;
+CREATE TRIGGER trg_investment_settlement_applications_UPDATE BEFORE UPDATE ON investment_settlement_applications BEGIN SELECT RAISE(ABORT,'immutable settlement application'); END;
+CREATE TRIGGER trg_investment_settlement_applications_DELETE BEFORE DELETE ON investment_settlement_applications BEGIN SELECT RAISE(ABORT,'immutable settlement application'); END;
+CREATE TRIGGER trg_investment_settlement_prior_effects_UPDATE BEFORE UPDATE ON investment_settlement_prior_effects BEGIN SELECT RAISE(ABORT,'immutable settlement application'); END;
+CREATE TRIGGER trg_investment_settlement_prior_effects_DELETE BEFORE DELETE ON investment_settlement_prior_effects BEGIN SELECT RAISE(ABORT,'immutable settlement application'); END;
+CREATE TRIGGER trg_c2a_investment_purchases_INSERT BEFORE INSERT ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=NEW.workspace_id AND a.investment_id=NEW.investment_id AND NEW.purchase_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_purchases_UPDATE BEFORE UPDATE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=OLD.workspace_id AND a.investment_id=OLD.investment_id AND OLD.purchase_date<=a.coverage_date) OR EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=NEW.workspace_id AND a.investment_id=NEW.investment_id AND NEW.purchase_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_purchases_DELETE BEFORE DELETE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=OLD.workspace_id AND a.investment_id=OLD.investment_id AND OLD.purchase_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_withdrawals_INSERT BEFORE INSERT ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=NEW.workspace_id AND a.investment_id=NEW.investment_id AND NEW.withdrawal_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_withdrawals_UPDATE BEFORE UPDATE ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=OLD.workspace_id AND a.investment_id=OLD.investment_id AND OLD.withdrawal_date<=a.coverage_date) OR EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=NEW.workspace_id AND a.investment_id=NEW.investment_id AND NEW.withdrawal_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_withdrawals_DELETE BEFORE DELETE ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=OLD.workspace_id AND a.investment_id=OLD.investment_id AND OLD.withdrawal_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_valuations_INSERT BEFORE INSERT ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=NEW.workspace_id AND a.investment_id=NEW.investment_id AND NEW.valuation_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_valuations_UPDATE BEFORE UPDATE ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=OLD.workspace_id AND a.investment_id=OLD.investment_id AND OLD.valuation_date<=a.coverage_date) OR EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=NEW.workspace_id AND a.investment_id=NEW.investment_id AND NEW.valuation_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_investment_valuations_DELETE BEFORE DELETE ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a WHERE a.workspace_id=OLD.workspace_id AND a.investment_id=OLD.investment_id AND OLD.valuation_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement source is sealed'); END;
+CREATE TRIGGER trg_c2a_allocations_INSERT BEFORE INSERT ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_withdrawals w ON w.workspace_id=a.workspace_id AND w.investment_id=a.investment_id WHERE w.workspace_id=NEW.workspace_id AND w.investment_id=NEW.investment_id AND w.id=NEW.withdrawal_id AND w.withdrawal_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement allocation is sealed'); END;
+CREATE TRIGGER trg_c2a_allocations_UPDATE BEFORE UPDATE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_withdrawals w ON w.workspace_id=a.workspace_id AND w.investment_id=a.investment_id WHERE w.workspace_id=OLD.workspace_id AND w.investment_id=OLD.investment_id AND w.id=OLD.withdrawal_id AND w.withdrawal_date<=a.coverage_date) OR EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_withdrawals w ON w.workspace_id=a.workspace_id AND w.investment_id=a.investment_id WHERE w.workspace_id=NEW.workspace_id AND w.investment_id=NEW.investment_id AND w.id=NEW.withdrawal_id AND w.withdrawal_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement allocation is sealed'); END;
+CREATE TRIGGER trg_c2a_allocations_DELETE BEFORE DELETE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_withdrawals w ON w.workspace_id=a.workspace_id AND w.investment_id=a.investment_id WHERE w.workspace_id=OLD.workspace_id AND w.investment_id=OLD.investment_id AND w.id=OLD.withdrawal_id AND w.withdrawal_date<=a.coverage_date) BEGIN SELECT RAISE(ABORT,'settlement allocation is sealed'); END;
+CREATE TRIGGER trg_c2a_transaction_INSERT BEFORE INSERT ON transactions WHEN 
+ EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_settlement_receipts r ON r.workspace_id=a.workspace_id AND r.investment_id=a.investment_id AND r.withdrawal_id=a.withdrawal_id WHERE r.workspace_id=NEW.workspace_id AND r.transaction_id=NEW.id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_purchase_funding f ON f.workspace_id=a.workspace_id AND f.investment_id=a.investment_id WHERE f.workspace_id=NEW.workspace_id AND f.transaction_id=NEW.id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_prior_effects e WHERE e.workspace_id=NEW.workspace_id AND e.transaction_id=NEW.id) BEGIN SELECT RAISE(ABORT,'applied settlement transaction is sealed'); END;
+CREATE TRIGGER trg_c2a_transaction_UPDATE BEFORE UPDATE OF id,workspace_id,account_id,destination_account_id,type,status,amount,date,date_civil,paid_at,paid_date_civil ON transactions WHEN 
+ EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_settlement_receipts r ON r.workspace_id=a.workspace_id AND r.investment_id=a.investment_id AND r.withdrawal_id=a.withdrawal_id WHERE r.workspace_id=OLD.workspace_id AND r.transaction_id=OLD.id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_purchase_funding f ON f.workspace_id=a.workspace_id AND f.investment_id=a.investment_id WHERE f.workspace_id=OLD.workspace_id AND f.transaction_id=OLD.id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_prior_effects e WHERE e.workspace_id=OLD.workspace_id AND e.transaction_id=OLD.id) BEGIN SELECT RAISE(ABORT,'applied settlement transaction is sealed'); END;
+CREATE TRIGGER trg_c2a_transaction_DELETE BEFORE DELETE ON transactions WHEN 
+ EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_settlement_receipts r ON r.workspace_id=a.workspace_id AND r.investment_id=a.investment_id AND r.withdrawal_id=a.withdrawal_id WHERE r.workspace_id=OLD.workspace_id AND r.transaction_id=OLD.id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_purchase_funding f ON f.workspace_id=a.workspace_id AND f.investment_id=a.investment_id WHERE f.workspace_id=OLD.workspace_id AND f.transaction_id=OLD.id)
+ OR EXISTS(SELECT 1 FROM investment_settlement_prior_effects e WHERE e.workspace_id=OLD.workspace_id AND e.transaction_id=OLD.id) BEGIN SELECT RAISE(ABORT,'applied settlement transaction is sealed'); END;
+CREATE TRIGGER trg_c2a_effect_refund BEFORE INSERT ON transaction_refunds
+ WHEN EXISTS(SELECT 1 FROM investment_settlement_prior_effects WHERE workspace_id=NEW.workspace_id AND transaction_id=NEW.transaction_id)
+ BEGIN SELECT RAISE(ABORT,'applied settlement effect is sealed'); END;
+CREATE TRIGGER trg_c2b_origin BEFORE INSERT ON investment_result_classifications
+ WHEN EXISTS(SELECT 1 FROM investment_result_classifications WHERE workspace_id=NEW.workspace_id AND
+ (id=NEW.id OR request_id=NEW.request_id OR settlement_revision_id=NEW.settlement_revision_id OR application_id=NEW.application_id OR transaction_id=NEW.transaction_id))
+ OR EXISTS(SELECT 1 FROM transactions WHERE workspace_id=NEW.workspace_id AND id=NEW.transaction_id)
+ OR NOT EXISTS(SELECT 1 FROM investment_settlement_applications a JOIN investment_settlement_revisions s
+ ON s.workspace_id=a.workspace_id AND s.investment_id=a.investment_id AND s.withdrawal_id=a.withdrawal_id AND s.id=a.settlement_revision_id
+ WHERE a.workspace_id=NEW.workspace_id AND a.id=NEW.application_id AND a.investment_id=NEW.investment_id AND a.withdrawal_id=NEW.withdrawal_id
+ AND a.settlement_revision_id=NEW.settlement_revision_id AND a.settlement_version=NEW.settlement_version AND s.version=NEW.settlement_version
+ AND a.state='FINANCIAL_APPLIED_CLASSIFICATION_PENDING' AND s.state='CONCILIADA' AND s.economic_date=NEW.economic_date
+ AND s.principal_cents IS NEW.principal_cents AND s.result_cents IS NEW.result_cents)
+ BEGIN SELECT RAISE(ABORT,'invalid or duplicate investment classification'); END;
+CREATE TRIGGER trg_c2b_transaction_insert BEFORE INSERT ON transactions
+ WHEN (NEW.effect_mode='STANDARD' AND EXISTS(SELECT 1 FROM investment_result_classifications c WHERE c.workspace_id=NEW.workspace_id AND c.transaction_id=NEW.id))
+ OR (NEW.effect_mode='CLASSIFICATION_ONLY' AND NOT EXISTS(
+ SELECT 1 FROM investment_result_classifications c JOIN investment_settlement_revisions s
+ ON s.workspace_id=c.workspace_id AND s.investment_id=c.investment_id AND s.withdrawal_id=c.withdrawal_id AND s.id=c.settlement_revision_id
+ JOIN categories cat ON cat.workspace_id=c.workspace_id AND cat.id=c.category_id
+ WHERE c.workspace_id=NEW.workspace_id AND c.transaction_id=NEW.id AND c.state='COMPLETED'
+ AND NEW.user_id=c.created_by AND NEW.category_id=c.category_id AND NEW.account_id=s.account_id
+ AND NEW.type=cat.type AND ((c.nature='REALIZED_GAIN' AND NEW.type='INCOME' AND NEW.amount=c.result_cents)
+ OR (c.nature='REALIZED_LOSS' AND NEW.type='EXPENSE' AND NEW.amount=-c.result_cents))
+ AND typeof(NEW.amount)='integer' AND NEW.date=c.economic_at AND NEW.date_civil=c.economic_date
+ AND NEW.created_at=c.created_at AND NEW.status='paid' AND NEW.paid_at IS NULL AND NEW.paid_date_civil IS NULL
+ AND NEW.destination_account_id IS NULL AND NEW.invoice_id IS NULL AND NEW.invoice_override_id IS NULL
+ AND NEW.parent_id IS NULL AND NEW.recurring_rule_id IS NULL AND NEW.series_id IS NULL AND NEW.recurrence_sequence IS NULL
+ AND NEW.installment_number=1 AND NEW.total_installments=1 AND NEW.is_recurring_exception=0
+ AND NEW.scheduled_payment_at IS NULL AND NEW.scheduled_payment_created_by IS NULL AND NEW.scheduled_payment_executed_at IS NULL
+ AND NEW.due_date IS NULL AND NEW.due_date_civil IS NULL AND NEW.contact_id IS NULL))
+ OR EXISTS(SELECT 1 FROM transactions t WHERE t.workspace_id=NEW.workspace_id AND t.id=NEW.id AND t.effect_mode='CLASSIFICATION_ONLY')
+ BEGIN SELECT RAISE(ABORT,'classification requires immutable settlement origin'); END;
+CREATE TRIGGER trg_c2b_transaction_update BEFORE UPDATE ON transactions
+ WHEN OLD.effect_mode='CLASSIFICATION_ONLY' OR NEW.effect_mode!=OLD.effect_mode
+ BEGIN SELECT RAISE(ABORT,'investment classification is immutable'); END;
+CREATE TRIGGER trg_c2b_transaction_delete BEFORE DELETE ON transactions
+ WHEN OLD.effect_mode='CLASSIFICATION_ONLY'
+ BEGIN SELECT RAISE(ABORT,'investment classification is immutable'); END;
+CREATE TRIGGER trg_c2b_refund BEFORE INSERT ON transaction_refunds
+ WHEN EXISTS(SELECT 1 FROM transactions t WHERE t.workspace_id=NEW.workspace_id AND t.id=NEW.transaction_id AND t.effect_mode='CLASSIFICATION_ONLY')
+ BEGIN SELECT RAISE(ABORT,'investment classification cannot be refunded'); END;
+CREATE TRIGGER trg_c2b_classification_UPDATE BEFORE UPDATE ON investment_result_classifications BEGIN SELECT RAISE(ABORT,'immutable investment classification'); END;
+CREATE TRIGGER trg_c2b_classification_DELETE BEFORE DELETE ON investment_result_classifications BEGIN SELECT RAISE(ABORT,'immutable investment classification'); END;
+CREATE TRIGGER trg_adoption_confirmation_insert BEFORE INSERT ON investment_adoption_confirmations
+ WHEN EXISTS(SELECT 1 FROM investment_adoption_confirmations c WHERE c.workspace_id=NEW.workspace_id AND c.account_id=NEW.account_id AND (c.id=NEW.id OR c.version=NEW.version OR c.request_id=NEW.request_id))
+ OR NEW.version!=(SELECT COALESCE(MAX(version),0)+1 FROM investment_adoption_confirmations WHERE workspace_id=NEW.workspace_id AND account_id=NEW.account_id)
+ OR (NEW.version>1 AND NOT EXISTS(SELECT 1 FROM investment_adoption_confirmations c WHERE c.workspace_id=NEW.workspace_id AND c.account_id=NEW.account_id AND c.id=NEW.previous_id AND c.version=NEW.previous_version AND c.cut_date=NEW.cut_date))
+ BEGIN SELECT RAISE(ABORT,'invalid adoption chain'); END;
+CREATE TRIGGER trg_adoption_item_insert BEFORE INSERT ON investment_adoption_items
+ WHEN EXISTS(SELECT 1 FROM investment_adoption_items i WHERE i.workspace_id=NEW.workspace_id AND (i.investment_id=NEW.investment_id OR (i.account_id=NEW.account_id AND i.economic_identity=NEW.economic_identity)))
+ OR NOT EXISTS(SELECT 1 FROM investment_reference_revisions r JOIN investment_adoption_confirmations c ON c.workspace_id=NEW.workspace_id AND c.account_id=NEW.account_id AND c.id=NEW.confirmation_id
+ WHERE r.workspace_id=NEW.workspace_id AND r.investment_id=NEW.investment_id AND r.account_id=NEW.account_id AND r.id=NEW.reference_revision_id AND r.position_id=NEW.position_id AND r.economic_date=c.cut_date AND r.confirmed=1 AND r.represented_cents=NEW.represented_cents AND r.represented_cents=json_extract(r.snapshot_json,'$.Position.amount_cents'))
+ BEGIN SELECT RAISE(ABORT,'invalid adoption item'); END;
+CREATE TRIGGER trg_adoption_attempt_insert BEFORE INSERT ON investment_adoption_attempts
+ WHEN EXISTS(SELECT 1 FROM investment_adoption_attempts a WHERE a.workspace_id=NEW.workspace_id AND a.account_id=NEW.account_id AND a.id=NEW.id)
+ BEGIN SELECT RAISE(ABORT,'immutable adoption attempt'); END;
+CREATE TRIGGER trg_adoption_reference_seal BEFORE INSERT ON investment_reference_revisions
+ WHEN EXISTS(SELECT 1 FROM investment_adoption_items i WHERE i.workspace_id=NEW.workspace_id AND i.investment_id=NEW.investment_id)
+ BEGIN SELECT RAISE(ABORT,'adopted reference sealed'); END;
+CREATE TRIGGER trg_investment_adoption_confirmations_UPDATE BEFORE UPDATE ON investment_adoption_confirmations BEGIN SELECT RAISE(ABORT,'immutable investment adoption'); END;
+CREATE TRIGGER trg_investment_adoption_confirmations_DELETE BEFORE DELETE ON investment_adoption_confirmations BEGIN SELECT RAISE(ABORT,'immutable investment adoption'); END;
+CREATE TRIGGER trg_investment_adoption_items_UPDATE BEFORE UPDATE ON investment_adoption_items BEGIN SELECT RAISE(ABORT,'immutable investment adoption'); END;
+CREATE TRIGGER trg_investment_adoption_items_DELETE BEFORE DELETE ON investment_adoption_items BEGIN SELECT RAISE(ABORT,'immutable investment adoption'); END;
+CREATE TRIGGER trg_investment_adoption_attempts_UPDATE BEFORE UPDATE ON investment_adoption_attempts BEGIN SELECT RAISE(ABORT,'immutable investment adoption'); END;
+CREATE TRIGGER trg_investment_adoption_attempts_DELETE BEFORE DELETE ON investment_adoption_attempts BEGIN SELECT RAISE(ABORT,'immutable investment adoption'); END;
+CREATE TRIGGER trg_cancellation79_receipt_update BEFORE UPDATE ON investment_cancellations BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_investments_update BEFORE UPDATE ON investments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_investment_purchases_update BEFORE UPDATE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.purchase_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_transactions_update BEFORE UPDATE ON transactions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_receipt_delete BEFORE DELETE ON investment_cancellations BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_investments_delete BEFORE DELETE ON investments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_investment_purchases_delete BEFORE DELETE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.purchase_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_transactions_delete BEFORE DELETE ON transactions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_purchases_insert BEFORE INSERT ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_purchases_update BEFORE UPDATE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_purchases_delete BEFORE DELETE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_valuations_insert BEFORE INSERT ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_valuations_update BEFORE UPDATE ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_valuations_delete BEFORE DELETE ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_withdrawals_insert BEFORE INSERT ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_withdrawals_update BEFORE UPDATE ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_withdrawals_delete BEFORE DELETE ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_withdrawal_allocations_insert BEFORE INSERT ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_withdrawal_allocations_update BEFORE UPDATE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_withdrawal_allocations_delete BEFORE DELETE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_reference_revisions_insert BEFORE INSERT ON investment_reference_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_reference_revisions_update BEFORE UPDATE ON investment_reference_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_reference_revisions_delete BEFORE DELETE ON investment_reference_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_reference_coverage_insert BEFORE INSERT ON investment_reference_coverage WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_reference_coverage_update BEFORE UPDATE ON investment_reference_coverage WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_reference_coverage_delete BEFORE DELETE ON investment_reference_coverage WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_financial_revisions_insert BEFORE INSERT ON investment_financial_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_financial_revisions_update BEFORE UPDATE ON investment_financial_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_financial_revisions_delete BEFORE DELETE ON investment_financial_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_financial_adjustments_insert BEFORE INSERT ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_financial_adjustments_update BEFORE UPDATE ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_financial_adjustments_delete BEFORE DELETE ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_purchase_funding_insert BEFORE INSERT ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_purchase_funding_update BEFORE UPDATE ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_purchase_funding_delete BEFORE DELETE ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_revisions_insert BEFORE INSERT ON investment_settlement_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_revisions_update BEFORE UPDATE ON investment_settlement_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_revisions_delete BEFORE DELETE ON investment_settlement_revisions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_receipts_insert BEFORE INSERT ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_receipts_update BEFORE UPDATE ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_receipts_delete BEFORE DELETE ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_applications_insert BEFORE INSERT ON investment_settlement_applications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_applications_update BEFORE UPDATE ON investment_settlement_applications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_settlement_applications_delete BEFORE DELETE ON investment_settlement_applications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_result_classifications_insert BEFORE INSERT ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_result_classifications_update BEFORE UPDATE ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_result_classifications_delete BEFORE DELETE ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_adoption_items_insert BEFORE INSERT ON investment_adoption_items WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_adoption_items_update BEFORE UPDATE ON investment_adoption_items WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_child_investment_adoption_items_delete BEFORE DELETE ON investment_adoption_items WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_purchase_funding_transaction_id_insert BEFORE INSERT ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_purchase_funding_transaction_id_update BEFORE UPDATE ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_settlement_receipts_transaction_id_insert BEFORE INSERT ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_settlement_receipts_transaction_id_update BEFORE UPDATE ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_settlement_prior_effects_transaction_id_insert BEFORE INSERT ON investment_settlement_prior_effects WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_settlement_prior_effects_transaction_id_update BEFORE UPDATE ON investment_settlement_prior_effects WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_result_classifications_transaction_id_insert BEFORE INSERT ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_investment_result_classifications_transaction_id_update BEFORE UPDATE ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_transaction_refunds_transaction_id_insert BEFORE INSERT ON transaction_refunds WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_transaction_refunds_transaction_id_update BEFORE UPDATE ON transaction_refunds WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_transaction_status_history_transaction_id_insert BEFORE INSERT ON transaction_status_history WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_transaction_status_history_transaction_id_update BEFORE UPDATE ON transaction_status_history WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_transactions_parent_id_insert BEFORE INSERT ON transactions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.parent_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_transactions_parent_id_update BEFORE UPDATE ON transactions WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.parent_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.parent_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_invoice_payments_transaction_id_insert BEFORE INSERT ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_invoice_payments_transaction_id_update BEFORE UPDATE ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_invoice_payments_reversal_transaction_id_insert BEFORE INSERT ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.reversal_transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_link_invoice_payments_reversal_transaction_id_update BEFORE UPDATE ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.reversal_transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.reversal_transaction_id IN(c.original_transaction_id,c.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_adoption_insert BEFORE INSERT ON investment_adoption_confirmations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_account_id=NEW.account_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_cancellation79_adoption_update BEFORE UPDATE ON investment_adoption_confirmations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_account_id=NEW.account_id) OR EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_account_id=OLD.account_id) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_reversal80_receipt_update BEFORE UPDATE ON investment_purchase_reversals BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_investment_purchases_update BEFORE UPDATE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND r.purchase_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_transactions_update BEFORE UPDATE ON transactions WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_receipt_delete BEFORE DELETE ON investment_purchase_reversals BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_investments_delete BEFORE DELETE ON investments WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND r.investment_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_investment_purchases_delete BEFORE DELETE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND r.purchase_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_accounts_delete BEFORE DELETE ON accounts WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.id IN(r.investment_account_id,r.origin_account_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_transactions_delete BEFORE DELETE ON transactions WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_allocation_insert BEFORE INSERT ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND r.purchase_id=NEW.purchase_id) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_allocation_update BEFORE UPDATE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND r.purchase_id=NEW.purchase_id) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND r.purchase_id=OLD.purchase_id) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_purchase_funding_transaction_id_insert BEFORE INSERT ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_purchase_funding_transaction_id_update BEFORE UPDATE ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_settlement_receipts_transaction_id_insert BEFORE INSERT ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_settlement_receipts_transaction_id_update BEFORE UPDATE ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_settlement_prior_effects_transaction_id_insert BEFORE INSERT ON investment_settlement_prior_effects WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_settlement_prior_effects_transaction_id_update BEFORE UPDATE ON investment_settlement_prior_effects WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_result_classifications_transaction_id_insert BEFORE INSERT ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_investment_result_classifications_transaction_id_update BEFORE UPDATE ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_transaction_refunds_transaction_id_insert BEFORE INSERT ON transaction_refunds WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_transaction_refunds_transaction_id_update BEFORE UPDATE ON transaction_refunds WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_transaction_status_history_transaction_id_insert BEFORE INSERT ON transaction_status_history WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_transaction_status_history_transaction_id_update BEFORE UPDATE ON transaction_status_history WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_transactions_parent_id_insert BEFORE INSERT ON transactions WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.parent_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_transactions_parent_id_update BEFORE UPDATE ON transactions WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.parent_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.parent_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_invoice_payments_transaction_id_insert BEFORE INSERT ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_invoice_payments_transaction_id_update BEFORE UPDATE ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_invoice_payments_reversal_transaction_id_insert BEFORE INSERT ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.reversal_transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal80_link_invoice_payments_reversal_transaction_id_update BEFORE UPDATE ON invoice_payments WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.reversal_transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) OR EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=NEW.workspace_id AND NEW.reversal_transaction_id IN(r.original_transaction_id,r.compensation_transaction_id)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_recordcancel81_insert BEFORE INSERT ON investment_record_cancellations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations x WHERE x.workspace_id=NEW.workspace_id AND
+ (x.id=NEW.id OR x.investment_id=NEW.investment_id OR x.purchase_id=NEW.purchase_id OR x.request_id=NEW.request_id OR x.preview_id=NEW.preview_id)) OR NOT (EXISTS(SELECT 1 FROM investments i
+ JOIN investment_purchases p ON p.workspace_id=i.workspace_id AND p.investment_id=i.id AND p.id=NEW.purchase_id
+ JOIN accounts a ON a.workspace_id=i.workspace_id AND a.id=i.account_id AND a.id=NEW.investment_account_id
+ WHERE i.workspace_id=NEW.workspace_id AND i.id=NEW.investment_id AND i.account_id=a.id
+ AND i.status='ATIVA' AND i.archived_at IS NULL AND p.is_initial=1 AND p.id='initial:'||i.id
+ AND p.principal_cents=i.principal_cents AND p.principal_cents=NEW.amount_cents
+ AND p.purchase_date=i.applied_date AND p.created_by=i.created_by AND p.created_at=i.created_at
+ AND p.purchase_date<=NEW.economic_date
+ AND (SELECT count(*) FROM investment_purchases x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id)=1
+ AND NOT EXISTS(SELECT 1 FROM transactions o WHERE o.workspace_id=i.workspace_id AND o.id='investment-purchase:'||p.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=i.workspace_id AND c.investment_id=i.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_purchase_reversals v WHERE v.workspace_id=i.workspace_id AND v.investment_id=i.id)
+ AND NOT EXISTS(SELECT 1 FROM account_balance_adjustments x WHERE x.workspace_id=i.workspace_id AND x.account_id=a.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_adoption_confirmations x WHERE x.workspace_id=i.workspace_id AND x.account_id=a.id) AND a.current_balance=NEW.investment_before_cents AND a.balance_version=NEW.investment_before_version AND NOT EXISTS(SELECT 1 FROM investment_valuations x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_withdrawals x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_withdrawal_allocations x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_reference_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_reference_coverage x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_adjustments x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_purchase_funding x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_receipts x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_applications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_result_classifications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_adoption_items x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id))) OR NOT ((json_type(NEW.payload_json) IS 'object' AND json_type(NEW.evidence_json) IS 'object' AND json_extract(NEW.payload_json,'$.version') IS 1 AND json_extract(NEW.payload_json,'$.operation') IS 'CANCEL_INITIAL_RECORD_INVESTMENT' AND json_type(NEW.payload_json,'$.confirmed') IS 'true' AND json_type(NEW.payload_json,'$.preview_token') IS 'text' AND length(json_extract(NEW.payload_json,'$.preview_token'))>0 AND json_extract(NEW.payload_json,'$.workspace_id') IS NEW.workspace_id AND json_extract(NEW.payload_json,'$.acting_user_id') IS NEW.created_by AND json_extract(NEW.payload_json,'$.investment_id') IS NEW.investment_id AND json_extract(NEW.payload_json,'$.request_id') IS NEW.request_id AND json_extract(NEW.payload_json,'$.reason') IS NEW.reason AND json_extract(NEW.evidence_json,'$.workspace_id') IS NEW.workspace_id AND json_extract(NEW.evidence_json,'$.investment_id') IS NEW.investment_id AND json_extract(NEW.evidence_json,'$.purchase_id') IS NEW.purchase_id AND json_extract(NEW.evidence_json,'$.investment_account_id') IS NEW.investment_account_id AND json_extract(NEW.evidence_json,'$.amount_cents') IS NEW.amount_cents AND json_extract(NEW.evidence_json,'$.economic_date') IS NEW.economic_date AND json_extract(NEW.evidence_json,'$.evidence_hash') IS NEW.evidence_hash)) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_receipt_update BEFORE UPDATE ON investment_record_cancellations BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_investments_update BEFORE UPDATE ON investments WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_investment_purchases_update BEFORE UPDATE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.purchase_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_receipt_delete BEFORE DELETE ON investment_record_cancellations BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_investments_delete BEFORE DELETE ON investments WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_investment_purchases_delete BEFORE DELETE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.purchase_id=OLD.id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_purchases_insert BEFORE INSERT ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_purchases_update BEFORE UPDATE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_purchases_delete BEFORE DELETE ON investment_purchases WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_valuations_insert BEFORE INSERT ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_valuations_update BEFORE UPDATE ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_valuations_delete BEFORE DELETE ON investment_valuations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_withdrawals_insert BEFORE INSERT ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_withdrawals_update BEFORE UPDATE ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_withdrawals_delete BEFORE DELETE ON investment_withdrawals WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_withdrawal_allocations_insert BEFORE INSERT ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_withdrawal_allocations_update BEFORE UPDATE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_withdrawal_allocations_delete BEFORE DELETE ON investment_withdrawal_allocations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_reference_revisions_insert BEFORE INSERT ON investment_reference_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_reference_revisions_update BEFORE UPDATE ON investment_reference_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_reference_revisions_delete BEFORE DELETE ON investment_reference_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_reference_coverage_insert BEFORE INSERT ON investment_reference_coverage WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_reference_coverage_update BEFORE UPDATE ON investment_reference_coverage WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_reference_coverage_delete BEFORE DELETE ON investment_reference_coverage WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_financial_revisions_insert BEFORE INSERT ON investment_financial_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_financial_revisions_update BEFORE UPDATE ON investment_financial_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_financial_revisions_delete BEFORE DELETE ON investment_financial_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_financial_adjustments_insert BEFORE INSERT ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_financial_adjustments_update BEFORE UPDATE ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_financial_adjustments_delete BEFORE DELETE ON investment_financial_adjustments WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_purchase_funding_insert BEFORE INSERT ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_purchase_funding_update BEFORE UPDATE ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_purchase_funding_delete BEFORE DELETE ON investment_purchase_funding WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_revisions_insert BEFORE INSERT ON investment_settlement_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_revisions_update BEFORE UPDATE ON investment_settlement_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_revisions_delete BEFORE DELETE ON investment_settlement_revisions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_receipts_insert BEFORE INSERT ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_receipts_update BEFORE UPDATE ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_receipts_delete BEFORE DELETE ON investment_settlement_receipts WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_applications_insert BEFORE INSERT ON investment_settlement_applications WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_applications_update BEFORE UPDATE ON investment_settlement_applications WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_settlement_applications_delete BEFORE DELETE ON investment_settlement_applications WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_result_classifications_insert BEFORE INSERT ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_result_classifications_update BEFORE UPDATE ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_result_classifications_delete BEFORE DELETE ON investment_result_classifications WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_adoption_items_insert BEFORE INSERT ON investment_adoption_items WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_adoption_items_update BEFORE UPDATE ON investment_adoption_items WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_id=NEW.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_child_investment_adoption_items_delete BEFORE DELETE ON investment_adoption_items WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_id=OLD.investment_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_adoption_insert BEFORE INSERT ON investment_adoption_confirmations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_account_id=NEW.account_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_adoption_update BEFORE UPDATE ON investment_adoption_confirmations WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND c.investment_account_id=NEW.account_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND c.investment_account_id=OLD.account_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_funding_insert BEFORE INSERT ON transactions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.id='investment-purchase:'||c.purchase_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_recordcancel81_funding_update BEFORE UPDATE ON transactions WHEN EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=NEW.workspace_id AND NEW.id='investment-purchase:'||c.purchase_id) OR EXISTS(SELECT 1 FROM investment_record_cancellations c WHERE c.workspace_id=OLD.workspace_id AND OLD.id='investment-purchase:'||c.purchase_id) BEGIN SELECT RAISE(ABORT,'investment record cancellation integrity'); END;
+CREATE TRIGGER trg_reversal82_accounts_update BEFORE UPDATE ON accounts WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND OLD.id IN(r.investment_account_id,r.origin_account_id))
+ AND (OLD.id<>NEW.id OR OLD.workspace_id<>NEW.workspace_id OR OLD.type<>NEW.type) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_reversal82_investments_update BEFORE UPDATE ON investments WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals r WHERE r.workspace_id=OLD.workspace_id AND r.investment_id=OLD.id)
+ AND (OLD.id<>NEW.id OR OLD.workspace_id<>NEW.workspace_id OR OLD.account_id<>NEW.account_id
+  OR OLD.principal_cents<>NEW.principal_cents OR OLD.applied_date<>NEW.applied_date
+  OR OLD.created_by<>NEW.created_by OR OLD.created_at<>NEW.created_at) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE TRIGGER trg_cancellation79_insert BEFORE INSERT ON investment_cancellations WHEN EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=NEW.workspace_id AND
+ (c.id=NEW.id OR c.investment_id=NEW.investment_id OR c.purchase_id=NEW.purchase_id OR c.request_id=NEW.request_id OR c.preview_id=NEW.preview_id
+ OR c.original_transaction_id IN(NEW.original_transaction_id,NEW.compensation_transaction_id)
+ OR c.compensation_transaction_id IN(NEW.original_transaction_id,NEW.compensation_transaction_id))) OR NOT (EXISTS(SELECT 1 FROM investments i
+ JOIN investment_purchases p ON p.workspace_id=i.workspace_id AND p.investment_id=i.id AND p.id=NEW.purchase_id
+ JOIN transactions o ON o.workspace_id=i.workspace_id AND o.id=NEW.original_transaction_id
+ JOIN transactions t ON t.workspace_id=i.workspace_id AND t.id=NEW.compensation_transaction_id
+ JOIN accounts a ON a.workspace_id=i.workspace_id AND a.id=NEW.investment_account_id
+ JOIN accounts s ON s.workspace_id=i.workspace_id AND s.id=NEW.origin_account_id
+ WHERE i.workspace_id=NEW.workspace_id AND i.id=NEW.investment_id AND i.account_id=a.id
+ AND i.status='ATIVA' AND i.archived_at IS NULL AND p.is_initial=1 AND p.id='initial:'||i.id
+ AND p.principal_cents=i.principal_cents AND p.principal_cents=NEW.amount_cents
+ AND p.purchase_date=i.applied_date AND p.created_by=i.created_by AND p.created_at=i.created_at
+ AND p.purchase_date<=NEW.economic_date
+ AND (SELECT count(*) FROM investment_purchases x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id)=1
+ AND o.id='investment-purchase:'||p.id AND o.type='TRANSFER' AND o.status='paid' AND o.effect_mode='STANDARD'
+ AND o.user_id=p.created_by AND o.account_id=s.id AND o.destination_account_id=a.id AND o.amount=p.principal_cents
+ AND o.date_civil=p.purchase_date AND o.paid_date_civil=p.purchase_date
+ AND o.date=unixepoch(p.purchase_date||' 12:00:00') AND o.paid_at=o.date
+ AND t.id='investment-cancellation:'||NEW.id AND t.type='TRANSFER' AND t.status='paid' AND t.effect_mode='STANDARD'
+ AND t.user_id=NEW.created_by AND t.account_id=a.id AND t.destination_account_id=s.id AND t.amount=NEW.amount_cents
+ AND t.date_civil=NEW.economic_date AND t.paid_date_civil=NEW.economic_date
+ AND t.date=unixepoch(NEW.economic_date||' 12:00:00') AND t.paid_at=t.date
+ AND t.created_at=NEW.confirmed_at AND t.updated_at=t.created_at
+ AND t.category_id IS NULL AND t.invoice_id IS NULL AND t.invoice_override_id IS NULL
+ AND t.parent_id IS NULL AND t.installment_number=1 AND t.total_installments=1
+ AND t.recurring_rule_id IS NULL AND t.recurrence_sequence IS NULL AND t.series_id IS NULL AND t.is_recurring_exception=0
+ AND t.scheduled_payment_at IS NULL AND t.scheduled_payment_created_by IS NULL AND t.scheduled_payment_executed_at IS NULL
+ AND t.due_date IS NULL AND t.due_date_civil IS NULL AND t.scheduled_payment_date_civil IS NULL AND t.contact_id IS NULL AND a.type='INVESTMENT' AND a.archived_at IS NULL AND s.type IN('CHECKING','SAVINGS','WALLET') AND s.archived_at IS NULL
+ AND a.current_balance=NEW.investment_after_cents AND a.balance_version=NEW.investment_after_version
+ AND s.current_balance=NEW.origin_after_cents AND s.balance_version=NEW.origin_after_version
+ AND NOT EXISTS(SELECT 1 FROM account_balance_adjustments x WHERE x.workspace_id=i.workspace_id AND x.account_id IN(a.id,s.id))
+ AND NOT EXISTS(SELECT 1 FROM investment_adoption_confirmations x WHERE x.workspace_id=i.workspace_id AND x.account_id=a.id) AND NOT EXISTS(SELECT 1 FROM investment_valuations x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_withdrawals x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_withdrawal_allocations x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_reference_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_reference_coverage x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_adjustments x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_purchase_funding x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_receipts x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_applications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_result_classifications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_adoption_items x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_purchase_funding x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM investment_settlement_receipts x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM investment_settlement_prior_effects x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM investment_result_classifications x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM transaction_refunds x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM transaction_status_history x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM transactions x WHERE x.workspace_id=i.workspace_id AND x.parent_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM invoice_payments x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM invoice_payments x WHERE x.workspace_id=i.workspace_id AND x.reversal_transaction_id IN(o.id,t.id)))) OR NOT ((json_type(NEW.payload_json) IS 'object' AND json_type(NEW.evidence_json) IS 'object' AND json_extract(NEW.payload_json,'$.version') IS 1 AND json_extract(NEW.payload_json,'$.operation') IS 'CANCEL_INITIAL_FUNDED_INVESTMENT' AND json_type(NEW.payload_json,'$.confirmed') IS 'true' AND json_type(NEW.payload_json,'$.preview_token') IS 'text' AND length(json_extract(NEW.payload_json,'$.preview_token'))>0 AND json_extract(NEW.payload_json,'$.workspace_id') IS NEW.workspace_id AND json_extract(NEW.payload_json,'$.acting_user_id') IS NEW.created_by AND json_extract(NEW.payload_json,'$.investment_id') IS NEW.investment_id AND json_extract(NEW.payload_json,'$.request_id') IS NEW.request_id AND json_extract(NEW.payload_json,'$.reason') IS NEW.reason AND json_extract(NEW.evidence_json,'$.workspace_id') IS NEW.workspace_id AND json_extract(NEW.evidence_json,'$.investment_id') IS NEW.investment_id AND json_extract(NEW.evidence_json,'$.purchase_id') IS NEW.purchase_id AND json_extract(NEW.evidence_json,'$.original_transaction_id') IS NEW.original_transaction_id AND json_extract(NEW.evidence_json,'$.investment_account_id') IS NEW.investment_account_id AND json_extract(NEW.evidence_json,'$.origin_account_id') IS NEW.origin_account_id AND json_extract(NEW.evidence_json,'$.amount_cents') IS NEW.amount_cents AND json_extract(NEW.evidence_json,'$.economic_date') IS NEW.economic_date AND json_extract(NEW.evidence_json,'$.evidence_hash') IS NEW.evidence_hash)) BEGIN SELECT RAISE(ABORT,'investment cancellation integrity'); END;
+CREATE TRIGGER trg_reversal80_insert BEFORE INSERT ON investment_purchase_reversals WHEN EXISTS(SELECT 1 FROM investment_purchase_reversals x WHERE x.workspace_id=NEW.workspace_id AND
+ (x.id=NEW.id OR x.purchase_id=NEW.purchase_id OR x.request_id=NEW.request_id OR x.preview_id=NEW.preview_id
+ OR (length(NEW.original_transaction_id)>0 AND NEW.original_transaction_id IN(x.original_transaction_id,x.compensation_transaction_id))
+ OR (length(NEW.compensation_transaction_id)>0 AND NEW.compensation_transaction_id IN(x.original_transaction_id,x.compensation_transaction_id)))) OR NOT ((EXISTS(SELECT 1 FROM investments i
+ JOIN investment_purchases p ON p.workspace_id=i.workspace_id AND p.investment_id=i.id AND p.id=NEW.purchase_id
+ JOIN accounts a ON a.workspace_id=i.workspace_id AND a.id=i.account_id AND a.id=NEW.investment_account_id
+ JOIN transactions o ON o.workspace_id=i.workspace_id AND o.id='investment-purchase:'||p.id
+ JOIN transactions t ON t.workspace_id=i.workspace_id AND t.id='investment-reversal:'||NEW.id
+ JOIN accounts s ON s.workspace_id=i.workspace_id AND s.id=NEW.origin_account_id WHERE i.workspace_id=NEW.workspace_id AND i.id=NEW.investment_id AND i.account_id=a.id
+ AND i.status='ATIVA' AND i.archived_at IS NULL
+ AND p.is_initial=0 AND p.principal_cents=NEW.amount_cents AND p.purchase_date<=NEW.economic_date
+ AND NOT EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=i.workspace_id AND c.investment_id=i.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_purchase_reversals x WHERE x.workspace_id=i.workspace_id AND x.purchase_id=p.id AND x.id<>NEW.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_withdrawal_allocations w WHERE w.workspace_id=i.workspace_id AND w.investment_id=i.id AND w.purchase_id=p.id) AND NOT EXISTS(SELECT 1 FROM investment_valuations v WHERE v.workspace_id=i.workspace_id AND v.investment_id=i.id AND v.valuation_date>=p.purchase_date) AND NOT EXISTS(SELECT 1 FROM investment_reference_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_reference_coverage x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_adjustments x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_purchase_funding x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_receipts x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_applications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_result_classifications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_adoption_items x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id)
+ AND o.type='TRANSFER' AND o.status='paid' AND o.effect_mode='STANDARD'
+ AND o.user_id=p.created_by AND o.account_id=s.id AND o.destination_account_id=a.id AND o.amount=p.principal_cents
+ AND o.date_civil=p.purchase_date AND o.paid_date_civil=p.purchase_date
+ AND o.date=unixepoch(p.purchase_date||' 12:00:00') AND o.paid_at=o.date
+ AND t.type='TRANSFER' AND t.status='paid' AND t.effect_mode='STANDARD'
+ AND t.user_id=NEW.created_by AND t.account_id=a.id AND t.destination_account_id=s.id AND t.amount=NEW.amount_cents
+ AND t.date_civil=NEW.economic_date AND t.paid_date_civil=NEW.economic_date
+ AND t.date=unixepoch(NEW.economic_date||' 12:00:00') AND t.paid_at=t.date
+ AND t.created_at=NEW.confirmed_at AND t.updated_at=t.created_at
+ AND t.category_id IS NULL AND t.invoice_id IS NULL AND t.invoice_override_id IS NULL
+ AND t.parent_id IS NULL AND t.installment_number=1 AND t.total_installments=1
+ AND t.recurring_rule_id IS NULL AND t.recurrence_sequence IS NULL AND t.series_id IS NULL AND t.is_recurring_exception=0
+ AND t.scheduled_payment_at IS NULL AND t.scheduled_payment_created_by IS NULL AND t.scheduled_payment_executed_at IS NULL
+ AND t.due_date IS NULL AND t.due_date_civil IS NULL AND t.scheduled_payment_date_civil IS NULL AND t.contact_id IS NULL AND a.type='INVESTMENT' AND a.archived_at IS NULL AND s.type IN('CHECKING','SAVINGS','WALLET') AND s.archived_at IS NULL
+ AND a.current_balance=NEW.investment_after_cents AND a.balance_version=NEW.investment_after_version
+ AND s.current_balance=NEW.origin_after_cents AND s.balance_version=NEW.origin_after_version
+ AND NOT EXISTS(SELECT 1 FROM account_balance_adjustments x WHERE x.workspace_id=i.workspace_id AND x.account_id IN(a.id,s.id))
+ AND NOT EXISTS(SELECT 1 FROM investment_adoption_confirmations x WHERE x.workspace_id=i.workspace_id AND x.account_id=a.id) AND NOT EXISTS(SELECT 1 FROM investment_purchase_funding x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM investment_settlement_receipts x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM investment_settlement_prior_effects x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM investment_result_classifications x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM transaction_refunds x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM transaction_status_history x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM transactions x WHERE x.workspace_id=i.workspace_id AND x.parent_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM invoice_payments x WHERE x.workspace_id=i.workspace_id AND x.transaction_id IN(o.id,t.id)) AND NOT EXISTS(SELECT 1 FROM invoice_payments x WHERE x.workspace_id=i.workspace_id AND x.reversal_transaction_id IN(o.id,t.id))) OR EXISTS(SELECT 1 FROM investments i
+ JOIN investment_purchases p ON p.workspace_id=i.workspace_id AND p.investment_id=i.id AND p.id=NEW.purchase_id
+ JOIN accounts a ON a.workspace_id=i.workspace_id AND a.id=i.account_id AND a.id=NEW.investment_account_id WHERE i.workspace_id=NEW.workspace_id AND i.id=NEW.investment_id AND i.account_id=a.id
+ AND i.status='ATIVA' AND i.archived_at IS NULL
+ AND p.is_initial=0 AND p.principal_cents=NEW.amount_cents AND p.purchase_date<=NEW.economic_date
+ AND NOT EXISTS(SELECT 1 FROM investment_cancellations c WHERE c.workspace_id=i.workspace_id AND c.investment_id=i.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_purchase_reversals x WHERE x.workspace_id=i.workspace_id AND x.purchase_id=p.id AND x.id<>NEW.id)
+ AND NOT EXISTS(SELECT 1 FROM investment_withdrawal_allocations w WHERE w.workspace_id=i.workspace_id AND w.investment_id=i.id AND w.purchase_id=p.id) AND NOT EXISTS(SELECT 1 FROM investment_valuations v WHERE v.workspace_id=i.workspace_id AND v.investment_id=i.id AND v.valuation_date>=p.purchase_date) AND NOT EXISTS(SELECT 1 FROM investment_reference_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_reference_coverage x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_financial_adjustments x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_purchase_funding x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_revisions x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_receipts x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_settlement_applications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_result_classifications x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id) AND NOT EXISTS(SELECT 1 FROM investment_adoption_items x WHERE x.workspace_id=i.workspace_id AND x.investment_id=i.id)
+ AND NEW.origin_account_id='' AND NEW.original_transaction_id='' AND NEW.compensation_transaction_id=''
+ AND NOT EXISTS(SELECT 1 FROM transactions o WHERE o.workspace_id=i.workspace_id AND o.id='investment-purchase:'||p.id) AND a.current_balance=NEW.investment_before_cents AND a.balance_version=NEW.investment_before_version))) OR NOT ((json_type(NEW.payload_json) IS 'object' AND json_type(NEW.evidence_json) IS 'object' AND json_extract(NEW.payload_json,'$.version') IS 1 AND json_extract(NEW.payload_json,'$.operation') IS 'REVERSE_INVESTMENT_PURCHASE' AND json_type(NEW.payload_json,'$.confirmed') IS 'true' AND json_type(NEW.payload_json,'$.preview_token') IS 'text' AND length(json_extract(NEW.payload_json,'$.preview_token'))>0 AND json_extract(NEW.payload_json,'$.workspace_id') IS NEW.workspace_id AND json_extract(NEW.payload_json,'$.acting_user_id') IS NEW.created_by AND json_extract(NEW.payload_json,'$.investment_id') IS NEW.investment_id AND json_extract(NEW.payload_json,'$.purchase_id') IS NEW.purchase_id AND json_extract(NEW.payload_json,'$.request_id') IS NEW.request_id AND json_extract(NEW.payload_json,'$.reason') IS NEW.reason AND json_extract(NEW.evidence_json,'$.workspace_id') IS NEW.workspace_id AND json_extract(NEW.evidence_json,'$.investment_id') IS NEW.investment_id AND json_extract(NEW.evidence_json,'$.purchase_id') IS NEW.purchase_id AND json_extract(NEW.evidence_json,'$.movement') IS NEW.movement AND json_extract(NEW.evidence_json,'$.original_transaction_id') IS NEW.original_transaction_id AND json_extract(NEW.evidence_json,'$.investment_account_id') IS NEW.investment_account_id AND json_extract(NEW.evidence_json,'$.origin_account_id') IS NEW.origin_account_id AND json_extract(NEW.evidence_json,'$.amount_cents') IS NEW.amount_cents AND json_extract(NEW.evidence_json,'$.economic_date') IS NEW.economic_date AND json_extract(NEW.evidence_json,'$.evidence_hash') IS NEW.evidence_hash)) BEGIN SELECT RAISE(ABORT,'investment purchase reversal integrity'); END;
+CREATE INDEX idx_workspace_members_user      ON workspace_members(user_id);
+CREATE INDEX idx_user_notification_dismissals_workspace ON user_notification_dismissals(workspace_id, user_id);
+CREATE INDEX idx_sessions_user_id        ON sessions(user_id);
+CREATE INDEX idx_sessions_expires_at     ON sessions(expires_at);
+CREATE INDEX idx_pre_auth_sessions_user_id ON pre_auth_sessions(user_id);
+CREATE INDEX idx_pre_auth_sessions_expires_at ON pre_auth_sessions(expires_at);
+CREATE INDEX idx_mfa_setup_challenges_user_id ON mfa_setup_challenges(user_id);
+CREATE INDEX idx_mfa_setup_challenges_expires_at ON mfa_setup_challenges(expires_at);
+CREATE INDEX idx_auth_audit_events_user_created ON auth_audit_events(user_id, created_at DESC);
+CREATE INDEX idx_auth_audit_events_type_created ON auth_audit_events(event_type, created_at DESC);
+CREATE INDEX idx_auth_lockouts_locked_until ON auth_lockouts(locked_until);
+CREATE INDEX idx_security_logs_workspace_created ON security_logs(workspace_id, created_at DESC);
+CREATE INDEX idx_security_logs_event_created ON security_logs(event_type, created_at DESC);
+CREATE INDEX idx_user_notifications_user_read ON user_notifications(user_id, is_read);
+CREATE INDEX idx_invoices_account            ON invoices(account_id);
+CREATE INDEX idx_invoices_status             ON invoices(status);
+CREATE INDEX idx_invoices_account_reference_status ON invoices(account_id, reference, status);
+CREATE INDEX idx_recurring_rules_workspace   ON recurring_rules(workspace_id);
+CREATE INDEX idx_recurring_rules_active      ON recurring_rules(active);
+CREATE INDEX idx_recurring_rules_start_date  ON recurring_rules(start_date);
+CREATE INDEX idx_recurring_materialization_state_locked_until ON recurring_materialization_state(locked_until);
+CREATE INDEX idx_contacts_workspace_name_created ON contacts(workspace_id, name COLLATE NOCASE, created_at DESC);
+CREATE INDEX idx_transactions_workspace      ON transactions(workspace_id);
+CREATE INDEX idx_transactions_account        ON transactions(account_id);
+CREATE INDEX idx_transactions_category       ON transactions(category_id);
+CREATE INDEX idx_transactions_invoice        ON transactions(invoice_id);
+CREATE INDEX idx_transactions_date           ON transactions(date);
+CREATE INDEX idx_transactions_type           ON transactions(type);
+CREATE INDEX idx_transactions_parent         ON transactions(parent_id);
+CREATE INDEX idx_transactions_workspace_parent ON transactions(workspace_id, parent_id);
+CREATE INDEX idx_transactions_workspace_parent_date ON transactions(workspace_id, parent_id, date);
+CREATE INDEX idx_transactions_workspace_date_created ON transactions(workspace_id, date DESC, created_at DESC);
+CREATE INDEX idx_transactions_workspace_type_date ON transactions(workspace_id, type, date);
+CREATE INDEX idx_transactions_workspace_category_type_date ON transactions(workspace_id, category_id, type, date);
+CREATE INDEX idx_transactions_workspace_invoice_date ON transactions(workspace_id, invoice_id, date DESC);
+CREATE INDEX idx_tsh_transaction ON transaction_status_history(transaction_id);
+CREATE INDEX idx_tsh_workspace_created ON transaction_status_history(workspace_id, created_at);
+CREATE INDEX idx_cost_limits_workspace       ON cost_limits(workspace_id);
+CREATE UNIQUE INDEX idx_invoices_account_reference_unique ON invoices(account_id, reference);
+CREATE INDEX idx_transactions_workspace_status_date ON transactions(workspace_id, status, date);
+CREATE INDEX idx_transactions_recurring_rule ON transactions(recurring_rule_id);
+CREATE INDEX idx_users_activation_token_hash ON users(activation_token_hash);
+CREATE INDEX idx_transactions_workspace_status_type_due_created ON transactions(workspace_id, status, type, due_date, created_at);
+CREATE INDEX idx_transactions_workspace_contact ON transactions(workspace_id, contact_id);
+CREATE INDEX idx_categories_workspace ON categories(workspace_id);
+CREATE INDEX idx_categories_parent ON categories(parent_id);
+CREATE UNIQUE INDEX idx_contacts_workspace_custom_client_id_unique ON contacts(workspace_id, custom_client_id);
+CREATE INDEX idx_transactions_workspace_recurring_date ON transactions(workspace_id, recurring_rule_id, date);
+CREATE INDEX idx_user_notifications_user_workspace_created ON user_notifications(user_id, workspace_id, created_at);
+CREATE INDEX idx_accounts_workspace_archived ON accounts(workspace_id, archived_at);
+CREATE INDEX idx_invoice_payments_workspace_invoice ON invoice_payments(workspace_id, invoice_id);
+CREATE INDEX idx_invoice_payments_workspace_account ON invoice_payments(workspace_id, account_id);
+CREATE INDEX idx_invoice_payments_transaction ON invoice_payments(transaction_id);
+CREATE INDEX idx_accounts_workspace_sort ON accounts(workspace_id, sort_order);
+CREATE INDEX idx_transactions_scheduled_due ON transactions(workspace_id, scheduled_payment_at, scheduled_payment_executed_at) WHERE scheduled_payment_at IS NOT NULL;
+CREATE UNIQUE INDEX idx_user_notifications_dedupe ON user_notifications(user_id, workspace_id, dedupe_key) WHERE dedupe_key IS NOT NULL AND dedupe_key <> '';
+CREATE INDEX idx_recurring_series_workspace ON recurring_series(workspace_id);
+CREATE INDEX idx_recurring_rules_workspace_series_start ON recurring_rules(workspace_id, series_id, effective_start_sequence);
+CREATE INDEX idx_recurring_rules_workspace_series_dates ON recurring_rules(workspace_id, series_id, starts_at, end_date);
+CREATE UNIQUE INDEX idx_transactions_workspace_recurring_sequence_unique ON transactions(workspace_id, recurring_rule_id, recurrence_sequence) WHERE recurring_rule_id IS NOT NULL AND recurrence_sequence IS NOT NULL;
+CREATE INDEX idx_transactions_workspace_series_sequence ON transactions(workspace_id, series_id, recurrence_sequence);
+CREATE INDEX idx_transactions_workspace_series_date ON transactions(workspace_id, series_id, date);
+CREATE INDEX idx_transactions_workspace_series ON transactions(workspace_id, series_id);
+CREATE INDEX idx_transactions_workspace_recurring_sequence ON transactions(workspace_id, recurring_rule_id, recurrence_sequence);
+CREATE INDEX idx_transactions_workspace_date_civil ON transactions(workspace_id, date_civil);
+CREATE INDEX idx_transactions_workspace_due_date_civil ON transactions(workspace_id, due_date_civil);
+CREATE INDEX idx_transactions_workspace_paid_date_civil ON transactions(workspace_id, paid_date_civil);
+CREATE INDEX idx_transactions_workspace_scheduled_payment_date_civil ON transactions(workspace_id, scheduled_payment_date_civil);
+CREATE INDEX idx_recurring_rules_workspace_start_date_civil ON recurring_rules(workspace_id, start_date_civil);
+CREATE INDEX idx_recurring_rules_workspace_starts_at_civil ON recurring_rules(workspace_id, starts_at_civil);
+CREATE INDEX idx_recurring_rules_workspace_end_date_civil ON recurring_rules(workspace_id, end_date_civil);
+CREATE INDEX idx_recurring_materialization_state_workspace_materialized_until_civil ON recurring_materialization_state(workspace_id, materialized_until_civil);
+CREATE INDEX idx_invoice_payments_workspace_paid_date_civil ON invoice_payments(workspace_id, paid_date_civil);
+CREATE INDEX idx_invoices_closing_date_civil ON invoices(closing_date_civil);
+CREATE INDEX idx_invoices_due_date_civil ON invoices(due_date_civil);
+CREATE INDEX idx_recurring_rules_parent_rule_id ON recurring_rules(parent_rule_id);
+CREATE UNIQUE INDEX uq_invoice_payments_workspace_transaction
+			ON invoice_payments(workspace_id, transaction_id)
+			WHERE transaction_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_invoice_payments_workspace_reversal_transaction
+			ON invoice_payments(workspace_id, reversal_transaction_id)
+			WHERE reversal_transaction_id IS NOT NULL;
+CREATE INDEX idx_transaction_refunds_transaction_active ON transaction_refunds(transaction_id, reversed_at);
+CREATE INDEX idx_transaction_refunds_workspace_created ON transaction_refunds(workspace_id, created_at DESC);
+CREATE INDEX idx_invoice_refunds_invoice_active ON invoice_refunds(invoice_id, reversed_at);
+CREATE INDEX idx_invoice_refunds_workspace_created ON invoice_refunds(workspace_id, created_at DESC);
+CREATE UNIQUE INDEX idx_accounts_id_workspace ON accounts(id, workspace_id);
+CREATE INDEX idx_balance_adjustments_history ON account_balance_adjustments(workspace_id, account_id, created_at DESC);
+CREATE UNIQUE INDEX idx_investments_id_workspace ON investments(id, workspace_id);
+CREATE INDEX idx_investments_workspace_status ON investments(workspace_id, status, archived_at);
+CREATE INDEX idx_investments_workspace_account ON investments(workspace_id, account_id);
+CREATE INDEX idx_investment_valuations_workspace_date ON investment_valuations(workspace_id, valuation_date);
+CREATE UNIQUE INDEX idx_investment_purchases_initial ON investment_purchases(workspace_id, investment_id) WHERE is_initial = 1;
+CREATE INDEX idx_investment_purchases_date ON investment_purchases(workspace_id, investment_id, purchase_date, id);
+CREATE UNIQUE INDEX idx_investment_purchases_owner ON investment_purchases(workspace_id, investment_id, id);
+CREATE INDEX idx_investment_withdrawals_date ON investment_withdrawals(workspace_id, investment_id, withdrawal_date, id);
+CREATE INDEX idx_investment_withdrawals_purchase ON investment_withdrawal_allocations(workspace_id, investment_id, purchase_id);
+CREATE UNIQUE INDEX idx_investments_reference_owner ON investments(workspace_id,id,account_id);
+CREATE UNIQUE INDEX idx_valuations_reference_owner ON investment_valuations(workspace_id,investment_id,id);
+CREATE INDEX idx_reference_coverage_purchase ON investment_reference_coverage(workspace_id,investment_id,purchase_id);
+CREATE INDEX idx_reference_coverage_withdrawal ON investment_reference_coverage(workspace_id,investment_id,withdrawal_id);
+CREATE UNIQUE INDEX idx_transactions_funding_owner ON transactions(workspace_id,id);
+CREATE UNIQUE INDEX idx_adjustments_financial_owner ON account_balance_adjustments(workspace_id,account_id,id);
+CREATE INDEX idx_purchase_funding_source ON investment_purchase_funding(workspace_id,transaction_id);
+CREATE INDEX idx_investment_adjustments_date ON investment_financial_adjustments(workspace_id,account_id,economic_at);
+CREATE INDEX idx_settlement_receipt_source ON investment_settlement_receipts(workspace_id,transaction_id);
+CREATE INDEX idx_settlement_application_date ON investment_settlement_applications(workspace_id,account_id,economic_at);
+CREATE UNIQUE INDEX idx_c2b_category_tenant ON categories(id,workspace_id);
+CREATE UNIQUE INDEX idx_reference_adoption_owner ON investment_reference_revisions(workspace_id,investment_id,account_id,id);
+CREATE INDEX idx_adoption_items_confirmation ON investment_adoption_items(workspace_id,account_id,confirmation_id);
+CREATE INDEX idx_cancellation79_date ON investment_cancellations(workspace_id,economic_date,id);
+CREATE INDEX idx_reversal80_date ON investment_purchase_reversals(workspace_id,economic_date,id);
+CREATE INDEX idx_recordcancel81_date ON investment_record_cancellations(workspace_id,economic_date,id);
+CREATE INDEX idx_accounts_workspace          ON accounts(workspace_id);
+COMMIT;

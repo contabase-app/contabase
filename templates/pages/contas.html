@@ -148,8 +148,8 @@
         {{$hasTransferSwipe := false}}
         <div class="ui-list">
         {{range $items}}
-        {{if and (not .IsInvoice) (not .IsTransfer)}}{{$hasSwipeable = true}}{{end}}
-        {{if .IsTransfer}}{{$hasTransferSwipe = true}}{{end}}
+        {{if and (not .IsInvoice) (not .IsTransfer)}}{{if or (not .DisablePayment) (not .HideDelete)}}{{$hasSwipeable = true}}{{end}}{{end}}
+        {{if .IsTransfer}}{{if or (not .DisablePayment) (not .HideDelete)}}{{$hasTransferSwipe = true}}{{end}}{{end}}
         {{if .IsTransfer}}
         <div id="transfer-{{.ID}}" class="ui-swipe contas-transfer-row-swipe"
             data-payment-id="{{.ID}}"
@@ -164,20 +164,25 @@
             data-payment-account-name="{{.AccountName}}"
             data-payment-destination-account-name="{{if .DestinationAccountName}}{{.DestinationAccountName}}{{else}}Destino não informado{{end}}"
             data-payment-account-change-allowed="false"
-            data-swipe-row="true"
-            data-swipe-left-url="/transacoes/{{.ID}}?escopo=single"
+            {{if or (not .HideDelete) (not .DisablePayment)}}data-swipe-row="true"{{end}}
+            {{if not .HideDelete}}data-swipe-left-url="/transacoes/{{.ID}}?escopo=single"
             data-swipe-left-method="DELETE"
             data-swipe-left-target="#transfer-{{.ID}}"
             data-swipe-left-swap="delete"
-            data-swipe-left-confirm="Remover esta transferência?"
-            data-swipe-right-payment-confirm="true">
-            <div data-swipe-bg-left class="ui-swipe__bg ui-swipe__bg--left">
+            data-swipe-left-confirm="Remover esta transferência?"{{end}}
+            {{if not .DisablePayment}}data-swipe-right-payment-confirm="true"{{end}}>
+            {{if not .HideDelete}}<div data-swipe-bg-left class="ui-swipe__bg ui-swipe__bg--left">
                 <i data-lucide="trash-2" aria-hidden="true"></i>
-            </div>
-            <div data-swipe-bg-right class="ui-swipe__bg ui-swipe__bg--right">
+            </div>{{end}}
+            {{if not .DisablePayment}}<div data-swipe-bg-right class="ui-swipe__bg ui-swipe__bg--right">
                 <i data-lucide="check-circle-2" aria-hidden="true"></i>
-            </div>
+            </div>{{end}}
             <article id="tx-{{.ID}}" class="ui-row contas-transfer-row{{if .IsOverdue}} is-overdue{{end}}" data-swipe-content>
+                {{if .DisablePayment}}
+                <span class="ui-row__status contas-transfer-row__icon tx-status-{{.StatusTone}}" title="{{.StatusTitle}}" aria-label="{{.StatusTitle}}: {{if .Description}}{{.Description}}{{else}}Transferência{{end}}">
+                    <i data-lucide="{{.StatusIcon}}" aria-hidden="true"></i>
+                </span>
+                {{else}}
                 <button type="button"
                     data-payment-confirm
                     class="ui-row__status contas-transfer-row__icon tx-status-{{.StatusTone}}"
@@ -185,13 +190,14 @@
                     aria-label="Confirmar transferência: {{if .Description}}{{.Description}}{{else}}Transferência{{end}}">
                     <i data-lucide="{{.StatusIcon}}" aria-hidden="true"></i>
                 </button>
+                {{end}}
                 <button type="button"
                     class="ui-row__main ui-row__main--button"
                     hx-get="/transacoes/{{.ID}}"
                     hx-target="#bottom-sheet-container"
                     hx-swap="innerHTML"
                     hx-push-url="false">
-                    <span class="sr-only">Editar transferência: </span>
+                    <span class="sr-only">{{if .HideEdit}}Ver detalhes da transferência: {{else}}Editar transferência: {{end}}</span>
                     <span class="ui-row__title">{{if .Description}}{{.Description}}{{else}}Transferência{{end}}</span>
                     <span class="ui-row__meta">
                         <span class="contas-transfer-row__route">
@@ -217,15 +223,17 @@
                     <span class="ui-row__amount is-transfer" data-sensitive>R$ {{.AmountMoney.Reais}}{{.AmountMoney.Cents}}</span>
                     <span class="contas-transfer-row__date-line">
                         <span class="contas-transfer-row__date">{{.DateLabel}}</span>
+                        {{if not .HideEdit}}
                         <button type="button"
                             class="ui-row__action ui-row__action--desktop"
                             hx-get="/transacoes/{{.ID}}"
                             hx-target="#bottom-sheet-container"
                             hx-swap="innerHTML"
                             hx-push-url="false"
-                            aria-label="Editar transferência: {{if .Description}}{{.Description}}{{else}}Transferência{{end}}">
+                            aria-label="Ver detalhes da transferência: {{if .Description}}{{.Description}}{{else}}Transferência{{end}}">
                             <i data-lucide="pencil" aria-hidden="true"></i>
                         </button>
+                        {{end}}
                     </span>
                     <span class="contas-transfer-row__badges">
                         <span class="ui-badge {{if .IsOverdue}}ui-badge--danger{{else}}ui-badge--warning{{end}}">{{if .IsOverdue}}Atrasada{{else}}Pendente{{end}}</span>
@@ -268,20 +276,25 @@
             data-payment-account-name="{{.AccountName}}"
             data-payment-account-change-allowed="{{if .PaymentAccountChangeAllowed}}true{{else}}false{{end}}"
             {{- if .ScheduledPaymentAtDisplay}} data-payment-scheduled-at="{{.ScheduledPaymentAtDisplay}}"{{end}}
-            data-swipe-row="true"
-            data-swipe-left-url="/transacoes/{{.ID}}?escopo=single"
+            {{if or (not .HideDelete) (not .DisablePayment)}}data-swipe-row="true"{{end}}
+            {{if not .HideDelete}}data-swipe-left-url="/transacoes/{{.ID}}?escopo=single"
             data-swipe-left-method="DELETE"
             data-swipe-left-target="#tx-{{.ID}}"
             data-swipe-left-swap="delete"
-            data-swipe-left-confirm="Remover este lançamento?"
-            data-swipe-right-payment-confirm="true">
-            <div data-swipe-bg-left class="ui-swipe__bg ui-swipe__bg--left">
+            data-swipe-left-confirm="Remover este lançamento?"{{end}}
+            {{if not .DisablePayment}}data-swipe-right-payment-confirm="true"{{end}}>
+            {{if not .HideDelete}}<div data-swipe-bg-left class="ui-swipe__bg ui-swipe__bg--left">
                 <i data-lucide="trash-2" aria-hidden="true"></i>
-            </div>
-            <div data-swipe-bg-right class="ui-swipe__bg ui-swipe__bg--right">
+            </div>{{end}}
+            {{if not .DisablePayment}}<div data-swipe-bg-right class="ui-swipe__bg ui-swipe__bg--right">
                 <i data-lucide="check-circle-2" aria-hidden="true"></i>
-            </div>
+            </div>{{end}}
             <div data-swipe-content class="ui-row{{if .IsOverdue}} is-overdue{{end}}">
+                {{if .DisablePayment}}
+                <span class="ui-row__status tx-status-{{.StatusTone}}" title="{{.StatusTitle}}" aria-label="{{.StatusTitle}}">
+                    <i data-lucide="{{.StatusIcon}}" aria-hidden="true"></i>
+                </span>
+                {{else}}
                 <button type="button"
                     data-payment-confirm
                     class="ui-row__status tx-status-{{.StatusTone}}"
@@ -289,6 +302,7 @@
                     aria-label="{{.StatusTitle}}">
                     <i data-lucide="{{.StatusIcon}}" aria-hidden="true"></i>
                 </button>
+                {{end}}
                 <button type="button"
                     class="ui-row__main ui-row__main--button"
                     hx-get="/transacoes/{{.ID}}"
@@ -310,15 +324,17 @@
                 </button>
                 <span class="ui-row__actions">
                     <span class="ui-row__amount {{if $isPagar}}is-expense{{else}}is-income{{end}}" data-sensitive>R$ {{.AmountMoney.Reais}}{{.AmountMoney.Cents}}</span>
+                    {{if not .HideEdit}}
                     <button type="button"
                         class="ui-row__action ui-row__action--desktop"
                         hx-get="/transacoes/{{.ID}}"
                         hx-target="#bottom-sheet-container"
                         hx-swap="innerHTML"
                         hx-push-url="false"
-                        aria-label="Editar">
+                        aria-label="Ver detalhes">
                         <i data-lucide="pencil" aria-hidden="true"></i>
                     </button>
+                    {{end}}
                 </span>
             </div>
         </article>
@@ -328,12 +344,12 @@
         {{if $hasTransferSwipe}}
         <aside class="cb-v2-swipe-hint">
             <i data-lucide="help-circle" class="cb-v2-swipe-hint-icon" aria-hidden="true"></i>
-            <span><strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar a transferência. Arraste para a Direita (&rarr;) para excluir.</span>
+            <span>{{if $.HideDeleteHint}}<strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar a transferência.{{else}}<strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar a transferência. Arraste para a Direita (&rarr;) para excluir.{{end}}</span>
         </aside>
         {{else if $hasSwipeable}}
         <aside class="cb-v2-swipe-hint">
             <i data-lucide="help-circle" class="cb-v2-swipe-hint-icon" aria-hidden="true"></i>
-            <span><strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar pagamento/recebimento. Arraste para a Direita (&rarr;) para excluir.</span>
+            <span>{{if $.HideDeleteHint}}<strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar pagamento/recebimento.{{else}}<strong>Dica de navegação:</strong> Arraste para a Esquerda (&larr;) para confirmar pagamento/recebimento. Arraste para a Direita (&rarr;) para excluir.{{end}}</span>
         </aside>
         {{end}}
     </section>

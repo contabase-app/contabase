@@ -151,16 +151,42 @@ func TestInvestimentosI32AAccountsDashboardReadOnlyAndCoverage(t *testing.T) {
 func TestInvestimentosI32AExistingDashboardAndAccessPreserved(t *testing.T) {
 	h := seedInvestimentosI32A(t)
 	t.Setenv("CONTABASE_FEATURE_INVESTMENTS", "false")
-	before := handlers.BuildDashboardData(h.db, "admin-user", "workspace-rbac")
+	before, err := handlers.BuildDashboardData(h.db, "admin-user", "workspace-rbac")
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CONTABASE_FEATURE_INVESTMENTS", "true")
-	after := handlers.BuildDashboardData(h.db, "admin-user", "workspace-rbac")
+	after, err := handlers.BuildDashboardData(h.db, "admin-user", "workspace-rbac")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if after.InvestmentPatrimony == nil {
 		t.Fatal("authorized projection missing")
+	}
+	if before.InvestmentPatrimony != nil {
+		t.Fatal("feature-off dashboard exposed investment projection")
+	}
+	for i := range before.Accounts {
+		if before.Accounts[i].ValuationSource != "" || before.Accounts[i].ValuationSourceLabel != "" || before.Accounts[i].ValuationReason != "" || before.Accounts[i].ValuationCoverage != "" {
+			t.Fatalf("feature-off account carried valuation metadata: %+v", before.Accounts[i])
+		}
 	}
 	after.InvestmentPatrimony = nil
 	after.Features = before.Features
 	for i := range after.Accounts {
 		after.Accounts[i].InvestmentPatrimony = nil
+		// MF-02 adds effective-source metadata only when the feature is on;
+		// consolidated financial values must remain identical in this fixture
+		// because every account resolves to FINANCIAL.
+		if after.Accounts[i].AccountType == models.AccountTypeInvestment {
+			if after.Accounts[i].ValuationSource != services.InvestmentValuationSourceFinancial || after.Accounts[i].ValuationSourceLabel == "" || after.Accounts[i].ValuationCoverage == "" {
+				t.Fatalf("feature-on account missing effective metadata: %+v", after.Accounts[i])
+			}
+		}
+		after.Accounts[i].ValuationSource = ""
+		after.Accounts[i].ValuationSourceLabel = ""
+		after.Accounts[i].ValuationReason = ""
+		after.Accounts[i].ValuationCoverage = ""
 	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("existing dashboard indicators changed: before=%+v after=%+v", before, after)

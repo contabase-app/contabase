@@ -25,11 +25,9 @@ func TestInvestimentosI21RoutesSecurityValidationAndReplay(t *testing.T) {
 	id := h.create(t, "Purchase security")
 	path := "/investimentos/" + id + "/compras"
 	before := investmentI11FinancialState(t, h)
-	for _, user := range []string{"manager-user", "regular-user"} {
-		session := h.session(t, user, "workspace-rbac")
-		for _, hx := range []bool{false, true} {
-			requireInvestimentosStatus(t, h.request(t, "POST", path, session, investmentI21Form(), true, hx), 403)
-		}
+	regular := h.session(t, "regular-user", "workspace-rbac")
+	for _, hx := range []bool{false, true} {
+		requireInvestimentosStatus(t, h.request(t, "POST", path, regular, investmentI21Form(), true, hx), 403)
 	}
 	requireInvestimentosStatus(t, h.request(t, "POST", path, "", investmentI21Form(), true, false), 303)
 	requireInvestimentosStatus(t, h.request(t, "POST", path, h.admin, investmentI21Form(), false, true), 403)

@@ -260,9 +260,8 @@ func TestInvestimentosO1B2Guards(t *testing.T) {
 			for _, session := range []string{"", "invalid-session"} {
 				requireInvestimentosStatus(t, f.h.request(t, "POST", path, session, form, true, false), 401)
 			}
-			for _, user := range []string{"manager-user", "regular-user"} {
-				requireInvestimentosStatus(t, f.h.request(t, "POST", path, f.h.session(t, user, "workspace-rbac"), form, true, false), 403)
-			}
+			regular := f.h.session(t, "regular-user", "workspace-rbac")
+			requireInvestimentosStatus(t, f.h.request(t, "POST", path, regular, form, true, false), 403)
 			requireInvestimentosStatus(t, f.h.request(t, "POST", path, f.h.admin, form, false, false), 403)
 			req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

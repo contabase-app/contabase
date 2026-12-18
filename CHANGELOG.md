@@ -11,6 +11,58 @@ Este arquivo organiza as mudanças por versão e por tipo:
 * **Segurança**: mudanças relacionadas à segurança.
 * **Limitações conhecidas**: pontos ainda não resolvidos nesta versão.
 
+## [v1.0.0-beta.12] — consistência financeira entre usuários e operação segura
+
+### Adicionado
+- **Liquidação operacional pelo USER:** usuários com papel USER podem confirmar pagamentos e recebimentos de receitas e despesas elegíveis em contas comuns ativas do workspace, com revalidação transacional de papel, vínculo, workspace, conta e status.
+- **Pagamento integral e parcial de faturas pelo USER:** o pagamento da fatura usa a permissão operacional `transactions:settle`, aceita quitação integral ou parcial e permite escolher a conta elegível. O pagamento parcial exige uma identidade durável de operação e devolve o estado confirmado sem duplicar débito em retries.
+- **Coordenação entre abas e proteção contra duplicidade:** o pagamento parcial é coordenado por Web Locks e armazenamento local, reutiliza a mesma intenção após reload, timeout ou resposta perdida e bloqueia com segurança em origens sem contexto seguro ou sem coordenação disponível.
+- **Comprovantes operacionais compartilhados:** o USER pode anexar um comprovante a lançamento operacional elegível de outro usuário do mesmo workspace, sem alterar valores ou outros campos, e consultar comprovantes compartilhados aos quais tem acesso. Substituição, exclusão e envio para lançamento inelegível são recusados.
+- **Investimentos somente leitura para USER:** a permissão `investments:read` passa a integrar o papel USER, mantendo MANAGER e ADMIN com leitura e escrita. O USER acessa Investimentos, vê patrimônio, composição e fontes consolidadas, e recebe a interface sem ações de escrita; o backend rejeita mutações diretas.
+- **Controles de interface por papel:** Lançamentos, Contas, Faturas, Notificações, Investimentos e Configurações exibem somente ações autorizadas ao papel ativo, mantendo detalhes em modo read-only quando a edição não é permitida.
+
+### Alterado
+- **Dashboard e Investimentos com a mesma base para todos os papéis:** a resolução financeira e patrimonial exibida a ADMIN, MANAGER e USER no mesmo workspace usa a mesma fonte consolidada, sem depender do papel do visualizador e sem alterar fórmulas, saldos ou regras financeiras.
+- **Detalhe de lançamento operacional:** o painel de detalhes do USER apresenta dados, histórico, comprovantes e as ações operacionais permitidas (confirmar pagamento/recebimento e anexar comprovante quando elegível) em uma folha somente leitura, sem campos de edição, exclusão ou movimentação de investimento.
+- **Fluxo de pagamento de fatura:** o modal de pagamento parcial ganhou estados de confirmação, erro, pendência e reenvio seguro, com atualização HTMX/OOB coerente e feedback compreensível quando a resposta é indeterminada.
+- **Feedback de backup e restauração:** a importação e o restore exibem mensagens específicas por categoria de rejeição e mantêm o formulário em estado seguro quando o envio falha ou excede o prazo.
+- **CSS compilado sincronizado:** o stylesheet gerado pelo processo oficial inclui a classe `whitespace-pre-wrap` usada pelo formulário de lançamento, mantendo o asset versionado coerente com os templates.
+
+### Corrigido
+- **Divergência financeira entre usuários:** ADMIN, MANAGER e USER do mesmo workspace deixam de ver saldos, posições patrimoniais, indicadores e composição de contas diferentes; a avaliação consolidada é a mesma para todos os papéis.
+- **Acesso ao módulo de Investimentos:** o USER autorizado deixa de ser bloqueado na navegação e nas rotas de leitura de Investimentos, preservando o isolamento por workspace e o bloqueio de todas as rotas de escrita.
+- **Pagamento duplicado de fatura:** duplo submit, concorrência entre abas, resposta atrasada, timeout, reabertura do modal e repetição após reload reutilizam a mesma intenção e não geram segundo débito; uma nova intenção legítima continua permitida.
+- **Retrocompatibilidade de backups:** restauração e importação aceitam backups SQLite válidos de versões suportadas (schemas 83 e 84), aplicam as migrations suportadas e preservam integridade, foreign keys, dados financeiros e isolamento por workspace; schema ou formato futuro é rejeitado sem alterar o banco.
+- **Backups renomeados com manifesto:** um `.db` renomeado continua válido quando acompanhado de manifesto v1 com SHA-256, tamanho e schema correspondentes; o campo `file` do manifesto é metadado e nunca resolve caminhos.
+- **Importação de backup sem manifesto:** a exportação SQLite bruta só é aceita com confirmação explícita de backup sem manifesto; manifesto inválido, conflito entre manifesto e confirmação, extensão inválida, arquivo corrompido e nome malicioso são rejeitados antes de qualquer alteração.
+- **Segurança de admissão do bootstrap:** o restore pelo setup mantém token local, CSRF, rate limit, validação integral do arquivo e do manifesto, revalidação e rollback seguro antes de substituir o banco.
+- **Manifesto de backup da própria versão:** o backup pré-migration gerado pela versão candidata passa a ser validado no gate de compatibilidade, assim como o backup administrativo e o restore com manifesto original ou renomeado.
+- **Listas e notificações por papel:** ações de edição, exclusão, reversão, agendamento e operações em lote deixam de aparecer para o USER e continuam disponíveis para ADMIN e MANAGER quando aplicáveis.
+
+### Segurança
+- **Autorização revalidada na transação:** liquidação de lançamentos, anexos e pagamentos de fatura revalidam membro, papel, permissão, workspace, elegibilidade e estado dentro da transação de escrita; falha de consulta ou de autorização bloqueia a operação.
+- **Investimentos separados do fluxo financeiro:** a permissão de leitura de Investimentos não concede escrita; todas as rotas mutáveis continuam exigindo `investments:write`, CSRF e autorização de papel, inclusive com a flag do módulo desligada.
+- **Comprovantes sem sobrescrita:** uploads operacionais são aditivos, validados por tipo e tamanho, restritos ao workspace e rejeitados quando o lançamento já possui comprovante ou não é elegível.
+- **Admissão de restore fail-closed:** uploads inválidos, manifesto malformado, conflito de consentimento, timeout e arquivos acima dos limites configurados são rejeitados sem alterar banco, uploads, journal ou criar backup pre-restore.
+- **Gate obrigatório de backups:** `scripts/tests/test_backup_compatibility.sh` passa a integrar o `release-validation.sh` público e privado, com inventário fechado de fixtures sintéticas, checksums, ausência de skips e verificação estruturada do stream de testes.
+- **Toolchain Go 1.26.12:** `go.mod` e `Dockerfile` passam a usar Go 1.26.12, corrigindo vulnerabilidades da biblioteca padrão detectadas pelo `govulncheck` (GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7039 e GO-2026-7037).
+- **Dependência transitiva de build:** `source-map-js` é atualizada de 1.2.1 para 1.2.2, corrigindo a denegação de serviço no parsing de source maps (GHSA-68fv-2mgg-jv7q, CVE-2026-93749). A dependência é usada apenas na compilação do CSS e não integra a imagem de runtime.
+
+### Compatibilidade
+- **Schema 84 preservado:** a Beta 12 não adiciona migration nem altera schema, tabelas, triggers ou regras financeiras existentes.
+- **Backups suportados:** backups sintéticos e reais de Beta 8, Beta 9, Beta 10 (schema 83) e Beta 11 (schema 84) continuam restauráveis pelo contrato cumulativo; a matriz histórica ganha a fixture da Beta 12 sem alterar as anteriores.
+- **Atualização:** instalações na Beta 11 (schema 84) atualizam sem etapa de banco; instalações em schema 83 aplicam a migration 84 existente uma única vez.
+- **Contrato de retrocompatibilidade:** toda nova versão adiciona sua própria cobertura sintética; fixture ausente, checksum divergente, teste ignorado, falha de importação, bootstrap ou atualização bloqueiam a publicação.
+- **Pagamento parcial em origens não seguras:** permanece aceita a limitação de origens HTTP sem contexto seguro ou sem Web Locks; o pagamento parcial do USER falha fechado e o pagamento integral permanece disponível quando o fluxo não exige coordenação entre abas.
+- **Backup administrativo:** continua restaurando somente o banco SQLite; uploads e comprovantes físicos não são incluídos, apagados ou substituídos pelo restore administrativo.
+
+### Limitações conhecidas
+- O pagamento parcial pelo USER requer contexto seguro e suporte a Web Locks com armazenamento local disponível; sem essa coordenação, a ação fica bloqueada sem gerar requisição financeira insegura.
+- O backup administrativo do painel restaura apenas o banco SQLite e não inclui os arquivos físicos dos comprovantes e uploads; use o pacote operacional para recuperação completa.
+- A importação administrativa aceita até 50 MiB e o restore pelo setup até 32 MiB, com prazos de leitura e resposta de 15 minutos por requisição; configurações de proxy devem ser compatíveis.
+- O teste preexistente `scripts/tests/test_update_backup_contract.sh` mantém falhas no simulador systemd (12 no macOS e Linux comum, 17 como root); a dívida permanece registrada e não substitui a validação real de instalação e atualização em Linux descartável.
+- A pendência herdada da Beta 7 sobre recorrências legadas permanece aberta.
+
 ## [v1.0.0-beta.11] — integração patrimonial de investimentos e schema 84
 
 ### Adicionado

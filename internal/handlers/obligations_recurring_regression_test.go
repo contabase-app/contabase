@@ -366,8 +366,14 @@ func TestHistoricalAlertsStayInsideWorkspace(t *testing.T) {
 	for _, code := range []string{"expense_destination_historical", "invoice_payment_account_historical", "invoice_payment_attribution_historical"} {
 		requireF1ReasonAbsent(t, cleanGot, code)
 	}
-	affectedDashboard := BuildDashboardData(db, affected.user, affected.ws)
-	cleanDashboard := BuildDashboardData(db, clean.user, clean.ws)
+	affectedDashboard, err := BuildDashboardData(db, affected.user, affected.ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanDashboard, err := BuildDashboardData(db, clean.user, clean.ws)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !affectedDashboard.Balance.ObligationsAvailable || !affectedDashboard.Balance.RealBalanceAvailable {
 		t.Fatal("affected dashboard lost validated indicators")
 	}

@@ -80,6 +80,9 @@ if [[ "$go_test_status" -ne 0 ]]; then
   exit "$go_test_status"
 fi
 
+echo "== Backup compatibility gate =="
+./scripts/tests/test_backup_compatibility.sh
+
 echo "== Go vet =="
 go vet ./...
 

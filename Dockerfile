@@ -16,7 +16,7 @@ COPY scripts/build-css.sh scripts/build-css.sh
 
 RUN bash scripts/build-css.sh
 
-FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm AS builder
 
 WORKDIR /app
 

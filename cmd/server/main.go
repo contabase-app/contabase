@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -47,12 +48,14 @@ const (
 	seedWorkspaceID               = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 	sessionCookieName             = httpcookies.Session
 	adminBackupImportMaxBodyBytes = 50 << 20
-	// The global HTTP read/write timeouts are intentionally short. Import
-	// uploads are authenticated, reauthenticated and rate-limited, so this
-	// route gets a bounded per-request extension large enough for a
-	// representative backup on a slow link.
-	adminBackupImportReadTimeout  = 15 * time.Minute
-	adminBackupImportWriteTimeout = 15 * time.Minute
+	// The global HTTP read/write timeouts are intentionally short. Restore
+	// uploads are authenticated/rate-limited (admin) or bootstrap-token gated
+	// (setup), so these routes get a bounded per-request extension large
+	// enough for a representative backup on a slow link.
+	backupRestoreReadTimeout      = 15 * time.Minute
+	backupRestoreWriteTimeout     = 15 * time.Minute
+	adminBackupImportReadTimeout  = backupRestoreReadTimeout
+	adminBackupImportWriteTimeout = backupRestoreWriteTimeout
 	bootstrapRestoreMaxBodyBytes  = 32 << 20
 	bootstrapSetupTokenEnv        = "CONTABASE_SETUP_TOKEN"
 	bootstrapSetupTokenMinLength  = 32
@@ -118,7 +121,6 @@ func main() {
 	auth2FAIPRateLimitPolicy := rateLimitPolicy{Limit: 10, Window: 10 * time.Minute}
 	auth2FASessionRateLimitPolicy := rateLimitPolicy{Limit: 5, Window: 10 * time.Minute}
 	bootstrapSetupRateLimitPolicy := rateLimitPolicy{Limit: 3, Window: 30 * time.Minute}
-	bootstrapRestoreRateLimitPolicy := rateLimitPolicy{Limit: 2, Window: time.Hour}
 	adminBackupExportRateLimitPolicy := rateLimitPolicy{Limit: 6, Window: 5 * time.Minute}
 	adminBackupImportRateLimitPolicy := rateLimitPolicy{Limit: 3, Window: 10 * time.Minute}
 	adminIdentityMutationRateLimitPolicy := rateLimitPolicy{Limit: 20, Window: 10 * time.Minute}
@@ -158,6 +160,7 @@ func main() {
 		h.CanReadTransactions = models.HasPermission(&ctx.Member, string(permTransactionsRead))
 		h.CanViewDashboard = models.HasPermission(&ctx.Member, string(permDashboardRead))
 		h.CanUpdatePaymentStatus = models.HasPermission(&ctx.Member, string(permInvoicesStatusUpdate))
+		h.CanSettleTransactions = models.HasPermission(&ctx.Member, string(permTransactionsSettle))
 		return h
 	}
 	configBase := handlers.ConfiguracoesHandler{DB: db, Templates: tpl, AuthService: authService, BaseURL: baseURL, Updates: updates.New(version.Version, os.Getenv("CONTABASE_STATE_FILE"))}
@@ -320,70 +323,75 @@ func main() {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		if err := prepareBootstrapRestoreForm(w, r, bootstrapRestoreMaxBodyBytes); err != nil {
-			handleSetupPage(w, tpl, csrfToken, "Não foi possível ler o arquivo enviado.")
-			return
-		}
-		if !csrfRequestValid(csrfSigner, r) {
-			handleSetupCSRFError(w, tpl, csrfToken)
-			return
-		}
-		if !allowRateLimit(w, r, publicIPRateLimitKey("auth:bootstrap:restore", r), bootstrapRestoreRateLimitPolicy) {
-			return
-		}
-		if !requireBootstrapSetupToken(w, r, tpl, csrfToken, bootstrapSetupGuard) {
+		if !admitBootstrapRestore(w, r, tpl, csrfToken, csrfSigner, bootstrapSetupGuard, rateLimiter) {
 			return
 		}
 		file, header, err := r.FormFile("backup_file")
 		if err != nil {
-			handleSetupPage(w, tpl, csrfToken, "Selecione um arquivo .db para restaurar.")
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonMissingFile, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, "Selecione um arquivo .db para restaurar.", http.StatusBadRequest)
 			return
 		}
 		defer file.Close()
 		if strings.ToLower(filepath.Ext(header.Filename)) != ".db" {
-			handleSetupPage(w, tpl, csrfToken, "Arquivo inválido. Envie um backup com extensão .db.")
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonInvalidExtension, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonInvalidExtension), http.StatusBadRequest)
 			return
 		}
 		manifestFile, _, manifestErr := r.FormFile("manifest_file")
 		hasManifest := manifestErr == nil
 		if manifestErr != nil && !errors.Is(manifestErr, http.ErrMissingFile) {
-			handleSetupPage(w, tpl, csrfToken, "Não foi possível ler o manifesto enviado.")
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonManifestReadFailed, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonManifestReadFailed), http.StatusBadRequest)
 			return
 		}
 		if hasManifest {
 			defer manifestFile.Close()
 		}
-		legacy := r.FormValue("legacy_restore") == "1"
-		if hasManifest && legacy {
-			handleSetupPage(w, tpl, csrfToken, "Envie o manifesto ou use a restauração legada explícita, não ambos.")
+		rawBackupConsent := r.FormValue("legacy_restore") == "1" || r.FormValue("raw_backup_consent") == "1"
+		if hasManifest && rawBackupConsent {
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonManifestConflict, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonManifestConflict), http.StatusBadRequest)
 			return
 		}
-		if !hasManifest && !legacy {
-			handleSetupPage(w, tpl, csrfToken, "Manifesto SHA-256 (.manifest.json) obrigatório para backups novos. Para backup legado, marque a restauração legada explícita.")
+		if !hasManifest && !rawBackupConsent {
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonRawConsentRequired, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonRawConsentRequired), http.StatusBadRequest)
 			return
 		}
 		tmpRestorePath, cleanup, err := saveBootstrapBackupRestoreUpload(dbFilePath, header.Filename, file)
 		if err != nil {
 			log.Printf("bootstrap restore upload save failed: %v", err)
-			handleSetupPage(w, tpl, csrfToken, "Não foi possível salvar o backup enviado.")
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonUploadSaveFailed, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, "Não foi possível salvar o backup enviado.", http.StatusInternalServerError)
 			return
 		}
 		defer cleanup()
 		if hasManifest {
 			if err := saveRestoreManifestUpload(tmpRestorePath, manifestFile); err != nil {
 				log.Printf("bootstrap restore manifest save failed: %v", err)
-				handleSetupPage(w, tpl, csrfToken, "Não foi possível salvar o manifesto enviado.")
+				if errors.Is(err, errRestoreManifestInvalidUpload) {
+					slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonManifestInvalid, "client_ip", clientIP(r))
+					handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonManifestInvalid), http.StatusBadRequest)
+				} else {
+					slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonManifestSaveFailed, "client_ip", clientIP(r))
+					handleSetupPageWithStatus(w, tpl, csrfToken, "Não foi possível salvar o manifesto enviado.", http.StatusInternalServerError)
+				}
 				return
 			}
 		}
-		if err := validateRestoreCandidate(tmpRestorePath, hasManifest, legacy); err != nil {
-			handleSetupPage(w, tpl, csrfToken, "Backup inválido ou incompatível.")
+		if err := validateRestoreCandidate(tmpRestorePath, hasManifest, rawBackupConsent); err != nil {
+			reason, message := backupErrorDetails(err)
+			slog.Warn("bootstrap_restore_validation_failed", "reason", reason, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, message, http.StatusBadRequest)
 			return
 		}
-		if legacy {
-			slog.Warn("bootstrap_restore_legacy_without_manifest", "client_ip", clientIP(r))
+		if rawBackupConsent {
+			slog.Warn("bootstrap_restore_without_manifest", "client_ip", clientIP(r))
 		}
+		logCandidateAttachmentAudit("bootstrap_restore_attachments_missing", tmpRestorePath)
 
+		setBackupRestoreWriteDeadline(w, time.Now())
 		var result adminRestoreResult
 		err = coordinator.ReplaceContext(r.Context(), func(current *serverRuntime) error {
 			mode, err := isDatabaseBootstrapMode(current.DBs.DB)
@@ -398,7 +406,7 @@ func main() {
 			var next *serverRuntime
 			var restoreErr error
 			validator := func(candidate string) error {
-				return validateRestoreCandidate(candidate, hasManifest, legacy)
+				return validateRestoreCandidate(candidate, hasManifest, rawBackupConsent)
 			}
 			result, next, restoreErr = restoreSQLiteBackupFromFile(r.Context(), old, dbURL, dbFilePath, tmpRestorePath, database.OpenRuntimeDBs, startRuntime, validator)
 			if restoreErr == nil {
@@ -408,6 +416,7 @@ func main() {
 		})
 		if err != nil {
 			log.Printf("bootstrap restore failed: %v", err)
+			slog.Warn("admin_action", "action", "bootstrap_restore_failed", "reason", restoreFailureReason(result, err), "rolled_back", result.RolledBack, "rollback_state", result.RollbackState, "runtime_state", result.RuntimeState, "commitment_reached", result.CommitmentReached)
 			if result.RuntimeState == adminRuntimeUnknown {
 				slog.Error("admin_backup_restore_stage", "stage", "bootstrap_runtime_recovery_failed", "rollback_state", result.RollbackState, "runtime_state", result.RuntimeState)
 			}
@@ -773,6 +782,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.CanCreateContact = hasPermission(ctx.Role, permTransactionsCreate)
 		h.HandleNovaTransacao(w, r)
 	}))
@@ -788,6 +798,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleTransacaoPreditiva(w, r)
 	}))
 	mux.HandleFunc("/api/categorias/seletor", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -802,6 +813,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleCategorySelector(w, r)
 	}))
 	mux.HandleFunc("/api/categorias/novo", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -816,6 +828,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleCategoryCreateForm(w, r)
 	}))
 	mux.HandleFunc("/api/categorias", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -830,6 +843,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleCategoryCreateAPI(w, r)
 	}))
 	mux.HandleFunc("/lancamentos", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -844,6 +858,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		handlers.ScheduleRecurringMaterializationFallback(ctx.ActiveWorkspaceID)
 		h.HandleListarTransacoes(w, r)
 	}))
@@ -985,6 +1000,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		switch r.Method {
 		case http.MethodGet:
 			if !hasPermission(ctx.Role, permTransactionsRead) {
@@ -1017,6 +1033,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleBulkDelete(w, r)
 	}))
 	mux.HandleFunc("/transacoes/bulk/update", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -1034,6 +1051,7 @@ func main() {
 		h := txBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleBulkUpdate(w, r)
 	}))
 	mux.HandleFunc("/faturas", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -1048,6 +1066,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleFaturasIndex(w, r)
 	}))
 	mux.HandleFunc("/faturas/conteudo", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -1062,6 +1081,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleFaturasIndexContent(w, r)
 	}))
 
@@ -1070,19 +1090,21 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !hasPermission(ctx.Role, permInvoicesStatusUpdate) {
+		if !hasPermission(ctx.Role, permTransactionsSettle) {
 			respondForbidden(w, r)
 			return
 		}
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandlePagarFatura(w, r)
 	}))
 	mux.HandleFunc("/cartoes/faturas/reembolso", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		switch r.Method {
 		case http.MethodGet:
 			if !hasPermission(ctx.Role, permTransactionsRead) {
@@ -1110,6 +1132,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		switch parts[1] {
 		case "editar":
 			if r.Method == http.MethodGet {
@@ -1159,6 +1182,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleFaturaConceitoPorID(w, r, invoiceID)
 	}))
 	mux.HandleFunc("/cartoes/faturas-disponiveis/", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -1178,6 +1202,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleListarFaturasDisponiveis(w, r, accountID)
 	}))
 	mux.HandleFunc("/cartoes/fatura-destino/", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -1197,6 +1222,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleResolverDestinoFatura(w, r, accountID)
 	}))
 	mux.HandleFunc("/cartoes/", withAuth(authService, csrfSigner, func(w http.ResponseWriter, r *http.Request, ctx authContext) {
@@ -1217,6 +1243,7 @@ func main() {
 		h := faturasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		if len(parts) == 2 && r.Method == http.MethodGet {
 			if !hasPermission(ctx.Role, permTransactionsRead) {
 				respondForbidden(w, r)
@@ -1483,6 +1510,7 @@ func main() {
 		h := contasBase
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		h.HandleContasConceito(w, r)
 	}))
 
@@ -2261,13 +2289,19 @@ func main() {
 		r.Body = http.MaxBytesReader(w, r.Body, adminBackupImportMaxBodyBytes)
 		if err := r.ParseMultipartForm(adminBackupImportMaxBodyBytes); err != nil {
 			var maxBytesErr *http.MaxBytesError
-			if errors.As(err, &maxBytesErr) {
+			switch {
+			case errors.As(err, &maxBytesErr):
 				slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "multipart_too_large")
 				writeAdminBackupImportFailure(w, adminBackupImportTooLargeMessage, http.StatusRequestEntityTooLarge)
-				return
+			case isBackupRequestTimeout(err):
+				slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonTimeout)
+				writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonTimeout), http.StatusRequestTimeout)
+			case errors.Is(err, context.Canceled):
+				slog.Info("admin_action", "action", "backup_import_canceled", "stage", "multipart_read", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r))
+			default:
+				slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonMalformedUpload)
+				writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonMalformedUpload), http.StatusBadRequest)
 			}
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "multipart_parse")
-			writeAdminBackupImportFailure(w, "Não foi possível ler o backup enviado.", http.StatusBadRequest)
 			return
 		}
 		if !csrfRequestValid(csrfSigner, r) {
@@ -2276,62 +2310,69 @@ func main() {
 		}
 		file, header, err := r.FormFile("backup_file")
 		if err != nil {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "missing_file")
-			writeAdminBackupImportFailure(w, "Selecione um arquivo de backup.", http.StatusBadRequest)
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonMissingFile)
+			writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonMissingFile), http.StatusBadRequest)
 			return
 		}
 		defer file.Close()
 		slog.Info("admin_action", "action", "backup_import_received", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "bytes", header.Size)
 		if strings.ToLower(filepath.Ext(header.Filename)) != ".db" {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "invalid_extension")
-			writeAdminBackupImportFailure(w, "Arquivo de backup inválido.", http.StatusBadRequest)
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonInvalidExtension)
+			writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonInvalidExtension), http.StatusBadRequest)
 			return
 		}
 		manifestFile, _, manifestErr := r.FormFile("manifest_file")
 		hasManifest := manifestErr == nil
 		if manifestErr != nil && !errors.Is(manifestErr, http.ErrMissingFile) {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "manifest_read_failed")
-			writeAdminBackupImportFailure(w, "Não foi possível ler o manifesto enviado.", http.StatusBadRequest)
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonManifestReadFailed)
+			writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonManifestReadFailed), http.StatusBadRequest)
 			return
 		}
 		if hasManifest {
 			defer manifestFile.Close()
 		}
-		legacy := r.FormValue("legacy_restore") == "1"
-		if hasManifest && legacy {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "manifest_legacy_conflict")
-			writeAdminBackupImportFailure(w, "Envie o manifesto ou use a restauração legada explícita, não ambos.", http.StatusBadRequest)
+		rawBackupConsent := r.FormValue("legacy_restore") == "1" || r.FormValue("raw_backup_consent") == "1"
+		if hasManifest && rawBackupConsent {
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonManifestConflict)
+			writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonManifestConflict), http.StatusBadRequest)
 			return
 		}
-		if !hasManifest && !legacy {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "manifest_missing")
-			writeAdminBackupImportFailure(w, "Manifesto SHA-256 (.manifest.json) obrigatório para backups novos. Para backup legado, marque a restauração legada explícita.", http.StatusBadRequest)
+		if !hasManifest && !rawBackupConsent {
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonRawConsentRequired)
+			writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonRawConsentRequired), http.StatusBadRequest)
 			return
 		}
 
 		tmpPath, cleanup, err := saveAdminBackupImportUpload(dbFilePath, header.Filename, file)
 		if err != nil {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "upload_save_failed")
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonUploadSaveFailed)
 			writeAdminBackupImportFailure(w, "Não foi possível preparar o backup.", http.StatusInternalServerError)
 			return
 		}
 		defer cleanup()
 		if hasManifest {
 			if err := saveRestoreManifestUpload(tmpPath, manifestFile); err != nil {
-				slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "manifest_save_failed")
-				writeAdminBackupImportFailure(w, "Não foi possível preparar o manifesto.", http.StatusInternalServerError)
+				if errors.Is(err, errRestoreManifestInvalidUpload) {
+					slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonManifestInvalid)
+					writeAdminBackupImportFailure(w, backupRejectionMessage(backupReasonManifestInvalid), http.StatusBadRequest)
+				} else {
+					slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", backupReasonManifestSaveFailed)
+					writeAdminBackupImportFailure(w, "Não foi possível preparar o manifesto.", http.StatusInternalServerError)
+				}
 				return
 			}
 		}
 
-		if err := validateRestoreCandidate(tmpPath, hasManifest, legacy); err != nil {
-			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "sqlite_validation_failed")
-			writeAdminBackupImportFailure(w, "Backup inválido ou incompatível.", http.StatusBadRequest)
+		if err := validateRestoreCandidate(tmpPath, hasManifest, rawBackupConsent); err != nil {
+			reason, message := backupErrorDetails(err)
+			slog.Warn("admin_action", "action", "backup_import_validation_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", reason)
+			writeAdminBackupImportFailure(w, message, http.StatusBadRequest)
 			return
 		}
-		if legacy {
-			slog.Warn("admin_action", "action", "backup_import_legacy_without_manifest", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r))
+		if rawBackupConsent {
+			slog.Warn("admin_action", "action", "backup_import_without_manifest", "classification", "raw_sqlite_no_manifest", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r))
 		}
+		logCandidateAttachmentAudit("backup_import_attachments_missing", tmpPath)
 
 		setAdminBackupImportWriteDeadline(w, time.Now())
 		var result adminRestoreResult
@@ -2345,7 +2386,7 @@ func main() {
 			var next *serverRuntime
 			var restoreErr error
 			validator := func(candidate string) error {
-				return validateRestoreCandidate(candidate, hasManifest, legacy)
+				return validateRestoreCandidate(candidate, hasManifest, rawBackupConsent)
 			}
 			result, next, restoreErr = restoreSQLiteBackupFromFile(r.Context(), old, dbURL, dbFilePath, tmpPath, database.OpenRuntimeDBs, startRuntime, validator)
 			return next, restoreErr
@@ -2363,7 +2404,8 @@ func main() {
 				slog.Info("admin_action", "action", "backup_import_canceled", "stage", "replace_lock", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "elapsed_ms", time.Since(started).Milliseconds())
 				return
 			}
-			slog.Warn("admin_action", "action", "backup_import_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", "restore_failed", "rolled_back", result.RolledBack, "rollback_state", result.RollbackState, "runtime_state", result.RuntimeState, "commitment_reached", result.CommitmentReached)
+			reason := restoreFailureReason(result, err)
+			slog.Warn("admin_action", "action", "backup_import_failed", "actor_user_id", preliminaryCtx.UserID, "client_ip", clientIP(r), "reason", reason, "rolled_back", result.RolledBack, "rollback_state", result.RollbackState, "runtime_state", result.RuntimeState, "commitment_reached", result.CommitmentReached)
 			if errors.Is(err, errRecentAdminAuthenticationRequired) {
 				redirectToAdminReauthentication(w, r, "/admin/backups")
 				return
@@ -2786,6 +2828,105 @@ func handleSetupPageWithStatus(w http.ResponseWriter, tpl handlers.TemplateEngin
 	}
 }
 
+// The native setup form puts both credentials before the file. Inspect only
+// that bounded prefix under the global deadlines, then replay every byte
+// (including multipart read-ahead) through the normal body limit. Clients
+// providing both headers do not need any body read for authentication.
+func bootstrapRestoreCredentials(r *http.Request) (*http.Request, error) {
+	const setupHeader = "X-ContaBase-Setup-Token"
+	const prefixLimit = 16 << 10
+	auth := r.WithContext(r.Context())
+	auth.Header = r.Header.Clone()
+	auth.Body = http.NoBody
+	if strings.TrimSpace(auth.Header.Get(csrfHeaderName)) != "" && strings.TrimSpace(auth.Header.Get(setupHeader)) != "" {
+		return auth, nil
+	}
+	var prefix bytes.Buffer
+	probe := r.WithContext(r.Context())
+	probe.Body = io.NopCloser(io.TeeReader(io.LimitReader(r.Body, prefixLimit), &prefix))
+	reader, err := probe.MultipartReader()
+	if err != nil {
+		return nil, err
+	}
+	for range 2 {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if part.FileName() != "" {
+			break
+		}
+		name := part.FormName()
+		if name != "csrf_token" && name != "setup_token" {
+			break
+		}
+		value, err := io.ReadAll(part)
+		if err != nil {
+			return nil, err
+		}
+		key := csrfHeaderName
+		if name == "setup_token" {
+			key = setupHeader
+		}
+		if strings.TrimSpace(auth.Header.Get(key)) == "" {
+			auth.Header.Set(key, strings.TrimSpace(string(value)))
+		}
+		if auth.Header.Get(csrfHeaderName) != "" && auth.Header.Get(setupHeader) != "" {
+			break
+		}
+	}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(&prefix, r.Body), r.Body}
+	return auth, nil
+}
+
+func admitBootstrapRestore(w http.ResponseWriter, r *http.Request, tpl handlers.TemplateEngine, csrfToken string, signer *csrfSigner, guard *bootstrapSetupGuard, limiter *memoryRateLimiter) bool {
+	policy := rateLimitPolicy{Limit: 2, Window: time.Hour}
+	if !allowRateLimitedRequest(w, r, limiter, "auth:bootstrap:restore:ip:"+clientIP(r), policy, time.Now()) {
+		return false
+	}
+	if r.ContentLength > bootstrapRestoreMaxBodyBytes {
+		handleSetupPageWithStatus(w, tpl, csrfToken, "O backup excede o limite de 32 MiB para restauração no setup.", http.StatusRequestEntityTooLarge)
+		return false
+	}
+	auth, err := bootstrapRestoreCredentials(r)
+	if err == nil {
+		// Neither validator may fall back to a query string or read the upload.
+		if strings.TrimSpace(auth.Header.Get(csrfHeaderName)) == "" || !csrfRequestValid(signer, auth) {
+			handleSetupCSRFError(w, tpl, csrfToken)
+			return false
+		}
+		if strings.TrimSpace(auth.Header.Get("X-ContaBase-Setup-Token")) == "" || !guard.Allow(auth) {
+			handleSetupPageWithStatus(w, tpl, csrfToken, "Token local de setup inválido ou ausente.", http.StatusForbidden)
+			return false
+		}
+		setBackupRestoreReadDeadline(w, time.Now())
+		setBackupRestoreWriteDeadline(w, time.Now())
+		err = prepareBootstrapRestoreForm(w, r, bootstrapRestoreMaxBodyBytes)
+	}
+	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		switch {
+		case errors.As(err, &maxBytesErr):
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonTooLarge, "client_ip", clientIP(r), "limit_bytes", bootstrapRestoreMaxBodyBytes)
+			handleSetupPageWithStatus(w, tpl, csrfToken, fmt.Sprintf("O backup excede o limite de %d MiB para restauração no setup.", bootstrapRestoreMaxBodyBytes>>20), http.StatusRequestEntityTooLarge)
+		case isBackupRequestTimeout(err):
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonTimeout, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonTimeout), http.StatusRequestTimeout)
+		default:
+			slog.Warn("bootstrap_restore_validation_failed", "reason", backupReasonMalformedUpload, "client_ip", clientIP(r))
+			handleSetupPageWithStatus(w, tpl, csrfToken, backupRejectionMessage(backupReasonMalformedUpload), http.StatusBadRequest)
+		}
+		return false
+	}
+	return true
+}
+
 func prepareBootstrapRestoreForm(w http.ResponseWriter, r *http.Request, maxBodyBytes int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
@@ -3183,7 +3324,7 @@ func saveRestoreManifestUpload(candidatePath string, src io.Reader) error {
 	}
 	if written <= 0 || written > 64*1024 {
 		cleanup()
-		return fmt.Errorf("invalid restore manifest size")
+		return fmt.Errorf("%w: invalid restore manifest size", errRestoreManifestInvalidUpload)
 	}
 	if err := tmp.Sync(); err != nil {
 		cleanup()
@@ -3194,64 +3335,6 @@ func saveRestoreManifestUpload(candidatePath string, src io.Reader) error {
 		return err
 	}
 	return nil
-}
-
-func validateSQLiteBackupCandidate(path string) error {
-	return validateContaBaseBackupCandidate(path)
-}
-
-func validateRestoreCandidate(path string, hasManifest, legacy bool) error {
-	if hasManifest && legacy {
-		return fmt.Errorf("manifest upload and legacy restore are mutually exclusive")
-	}
-	if hasManifest {
-		if err := database.ValidatePreMigrationBackup(path); err != nil {
-			return fmt.Errorf("invalid pre-migration backup manifest: %w", err)
-		}
-	} else if !legacy {
-		return fmt.Errorf("pre-migration backup manifest is required; legacy restore must be explicit")
-	}
-	return validateContaBaseBackupCandidate(path)
-}
-
-func validateContaBaseBackupCandidate(path string) error {
-	if err := database.ValidateSQLiteRuntimeSchema(path); err != nil {
-		return fmt.Errorf("incompatible SQLite backup schema: %w", err)
-	}
-	db, err := openSQLiteCandidateForValidation(path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if err := validateSQLiteIntegrity(db); err != nil {
-		return err
-	}
-	for _, table := range []string{"users", "workspaces"} {
-		var count int
-		if err := db.QueryRow(`SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&count); err != nil {
-			return err
-		}
-		if count != 1 {
-			return fmt.Errorf("missing ContaBase backup table: %s", table)
-		}
-	}
-	return nil
-}
-
-func validateBootstrapRestoreCandidate(path string) error {
-	return validateContaBaseBackupCandidate(path)
-}
-
-func openSQLiteCandidateForValidation(path string) (*sql.DB, error) {
-	if !isSQLiteFile(path) {
-		return nil, fmt.Errorf("invalid sqlite header")
-	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	return db, nil
 }
 
 // restoreAdminBackupFromFile is the structural restore helper used by tests
@@ -4040,16 +4123,24 @@ func buildFuncMap() template.FuncMap {
 	return funcMap
 }
 
-func setAdminBackupImportReadDeadline(w http.ResponseWriter, now time.Time) {
-	if err := http.NewResponseController(w).SetReadDeadline(now.Add(adminBackupImportReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		slog.Warn("admin_backup_import_deadline", "kind", "read", "error", err)
+func setBackupRestoreReadDeadline(w http.ResponseWriter, now time.Time) {
+	if err := http.NewResponseController(w).SetReadDeadline(now.Add(backupRestoreReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("backup_restore_deadline", "kind", "read", "error", err)
 	}
 }
 
-func setAdminBackupImportWriteDeadline(w http.ResponseWriter, now time.Time) {
-	if err := http.NewResponseController(w).SetWriteDeadline(now.Add(adminBackupImportWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		slog.Warn("admin_backup_import_deadline", "kind", "write", "error", err)
+func setBackupRestoreWriteDeadline(w http.ResponseWriter, now time.Time) {
+	if err := http.NewResponseController(w).SetWriteDeadline(now.Add(backupRestoreWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("backup_restore_deadline", "kind", "write", "error", err)
 	}
+}
+
+func setAdminBackupImportReadDeadline(w http.ResponseWriter, now time.Time) {
+	setBackupRestoreReadDeadline(w, now)
+}
+
+func setAdminBackupImportWriteDeadline(w http.ResponseWriter, now time.Time) {
+	setBackupRestoreWriteDeadline(w, now)
 }
 
 func writeAdminBackupImportRateLimitExceeded(w http.ResponseWriter, _ *http.Request, h handlers.ConfiguracoesHandler, decision rateLimitDecision) {
@@ -4595,6 +4686,7 @@ func registerTransacoesRoutes(mux *http.ServeMux, dbProvider *sqlDBProvider, aut
 		h := *base
 		h.WorkspaceID = ctx.ActiveWorkspaceID
 		h.UserID = ctx.UserID
+		h.Role = ctx.Role
 		rest := strings.TrimPrefix(r.URL.Path, "/transacoes/")
 		if rest == "" {
 			http.NotFound(w, r)
@@ -4605,7 +4697,7 @@ func registerTransacoesRoutes(mux *http.ServeMux, dbProvider *sqlDBProvider, aut
 
 		if len(parts) == 2 && parts[1] == "status-pagamento" {
 			if r.Method == http.MethodPost {
-				if !hasPermission(ctx.Role, permInvoicesStatusUpdate) {
+				if !hasPermission(ctx.Role, permTransactionsSettle) {
 					respondForbidden(w, r)
 					return
 				}
@@ -4735,11 +4827,22 @@ func registerTransacoesRoutes(mux *http.ServeMux, dbProvider *sqlDBProvider, aut
 				respondForbidden(w, r)
 				return
 			}
-			if ctx.Role == models.RoleUser && !userOwnsTransaction(dbProvider.Load(), id, ctx.UserID, ctx.ActiveWorkspaceID) {
-				respondForbidden(w, r)
-				return
+			switch r.Method {
+			case http.MethodGet:
+				if ctx.Role == models.RoleUser && !handlers.CanUserReadTransactionAttachment(dbProvider.Load(), ctx.ActiveWorkspaceID, id, ctx.UserID) {
+					respondForbidden(w, r)
+					return
+				}
+				h.HandleDownloadAnexo(w, r, id)
+			case http.MethodPost:
+				if !hasPermission(ctx.Role, permTransactionsSettle) {
+					respondForbidden(w, r)
+					return
+				}
+				h.HandleUploadAnexo(w, r, id)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
-			h.HandleDownloadAnexo(w, r, id)
 			return
 		}
 

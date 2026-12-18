@@ -33,7 +33,7 @@
                         <span class="admin-backup-icon admin-backup-icon--success" aria-hidden="true"><i data-lucide="download"></i></span>
                         <div class="admin-backup-copy">
                             <h2 id="backupExportTitle" class="admin-backup-title">Exportar backup</h2>
-                            <p class="admin-backup-desc">Baixe uma cópia de segurança atual do banco de dados. O arquivo não inclui uploads, anexos, fotos, logos nem <code class="font-mono text-[11px]">.env</code>.</p>
+                            <p class="admin-backup-desc">Baixe uma cópia de segurança atual do banco de dados. O arquivo não inclui uploads, anexos, fotos, logos nem <code class="font-mono text-[11px]">.env</code>. Para backup operacional completo com uploads, use <code class="font-mono text-[11px]">scripts/ops/backup.sh</code>.</p>
                         </div>
                     </div>
                 </header>
@@ -98,7 +98,7 @@
                         <i data-lucide="triangle-alert" aria-hidden="true"></i>
                         <div>
                             <strong>Esta ação substitui o banco atual pelo backup selecionado.</strong>
-                            <p>Um backup de segurança pré-restore será criado automaticamente antes da troca. O restore pelo painel troca somente o banco SQLite; preserve <code class="font-mono text-[11px]">data/uploads</code> e as chaves do <code class="font-mono text-[11px]">.env.docker</code> para manter anexos, imagens e 2FA funcionando.</p>
+                            <p>Um backup de segurança pré-restore será criado automaticamente antes da troca. O restore pelo painel troca somente o banco SQLite: anexos, comprovantes e imagens em <code class="font-mono text-[11px]">data/uploads</code> não estão incluídos no arquivo e não são restaurados nem excluídos. Para backup completo com uploads, use o backup operacional. Preserve separadamente <code class="font-mono text-[11px]">data/uploads</code> e as chaves do <code class="font-mono text-[11px]">.env.docker</code>.</p>
                         </div>
                     </div>
 
@@ -128,11 +128,11 @@
                             <label class="block space-y-1.5">
                                 <span class="text-[10px] font-bold uppercase tracking-wider">Manifesto SHA-256 (.manifest.json)</span>
                                 <input type="file" name="manifest_file" accept=".json,.manifest.json" class="block w-full text-xs">
-                                <span class="text-[11px] opacity-80">Obrigatório para backups novos. Selecione o arquivo .manifest.json gerado junto do backup .db.</span>
+                                <span class="text-[11px] opacity-80">Se o backup tiver manifesto, selecione-o para validar SHA-256, tamanho e schema. Renomear o arquivo .db não invalida um manifesto correspondente.</span>
                             </label>
                             <label class="flex items-start gap-2 text-[11px]">
                                 <input type="checkbox" name="legacy_restore" value="1" class="mt-0.5">
-                                <span><strong>Restauração legada explícita:</strong> confirma que o backup não possui manifesto e aceita as validações estruturais de schema, integridade e foreign keys. Não use para backups novos com manifesto.</span>
+                                <span><strong>Backup sem manifesto (exportação SQLite bruta):</strong> confirmo que o arquivo não possui manifesto e autorizo a restauração após as validações estruturais de schema, integridade e foreign keys. Não marque junto com um manifesto.</span>
                             </label>
                         </div>
 

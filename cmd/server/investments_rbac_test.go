@@ -80,9 +80,13 @@ func (h *investmentsRBACHarness) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-func (h *investmentsRBACHarness) assertAccess(t *testing.T, session string, status int, want *models.WorkspaceMember) {
+func (h *investmentsRBACHarness) assertAccess(t *testing.T, session string, readStatus, writeStatus int, want *models.WorkspaceMember) {
 	t.Helper()
 	for _, probe := range h.probes {
+		status := readStatus
+		if probe.method == http.MethodPost {
+			status = writeStatus
+		}
 		before := len(h.protected)
 		req := httptest.NewRequest(probe.method, "/test-only/investments-rbac", nil)
 		if session != "" {
@@ -98,7 +102,7 @@ func (h *investmentsRBACHarness) assertAccess(t *testing.T, session string, stat
 		if rr.Code != status {
 			t.Fatalf("%s status = %d, want %d; body=%q", probe.method, rr.Code, status, rr.Body.String())
 		}
-		if want == nil {
+		if want == nil || status != http.StatusNoContent {
 			if len(h.protected) != before {
 				t.Fatalf("%s denied request executed protected callback", probe.method)
 			}
@@ -130,10 +134,11 @@ func TestInvestmentsRBACRoleMatrixAndLegacyPermissions(t *testing.T) {
 				{UserID: "regular-user", WorkspaceID: "workspace-rbac", Role: models.RoleUser},
 			} {
 				session := h.session(t, member.UserID, member.WorkspaceID)
-				if member.Role == models.RoleAdmin {
-					h.assertAccess(t, session, http.StatusNoContent, &member)
-				} else {
-					h.assertAccess(t, session, http.StatusForbidden, nil)
+				switch member.Role {
+				case models.RoleAdmin, models.RoleManager:
+					h.assertAccess(t, session, http.StatusNoContent, http.StatusNoContent, &member)
+				default:
+					h.assertAccess(t, session, http.StatusNoContent, http.StatusForbidden, &member)
 				}
 				loaded, err := h.service.ResolveWorkspaceMember(member.UserID, member.WorkspaceID)
 				if err != nil || loaded.CustomPermissionsRaw != legacy || loaded.Role != member.Role {
@@ -150,7 +155,7 @@ func TestInvestmentsRBACWorkspaceSwitchRebindsPermissions(t *testing.T) {
 	h.exec(t, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ('workspace-b', 'admin-user', 'USER')`)
 	session := h.session(t, "admin-user", "workspace-rbac")
 	member := &models.WorkspaceMember{UserID: "admin-user", WorkspaceID: "workspace-rbac", Role: models.RoleAdmin}
-	h.assertAccess(t, session, http.StatusNoContent, member)
+	h.assertAccess(t, session, http.StatusNoContent, http.StatusNoContent, member)
 
 	switchHandler := workspaceSwitchRoute(h.service, h.signer)
 	for _, tc := range []struct {
@@ -181,13 +186,14 @@ func TestInvestmentsRBACWorkspaceSwitchRebindsPermissions(t *testing.T) {
 		})
 	}
 	// Same session, same handlers, stale ADMIN cookie: B's USER binding wins.
-	h.assertAccess(t, session, http.StatusForbidden, nil)
+	memberB := &models.WorkspaceMember{UserID: "admin-user", WorkspaceID: "workspace-b", Role: models.RoleUser}
+	h.assertAccess(t, session, http.StatusNoContent, http.StatusForbidden, memberB)
 	// Even a session row pointing at an existing foreign workspace cannot
 	// manufacture membership. This mutation is confined to the test database.
 	if err := h.service.UpdateSessionWorkspace(session, "workspace-foreign"); err != nil {
 		t.Fatal(err)
 	}
-	h.assertAccess(t, session, http.StatusSeeOther, nil)
+	h.assertAccess(t, session, http.StatusSeeOther, http.StatusSeeOther, nil)
 }
 
 func TestInvestmentsRBACMembershipChangesTakeEffectNextRequest(t *testing.T) {
@@ -196,16 +202,22 @@ func TestInvestmentsRBACMembershipChangesTakeEffectNextRequest(t *testing.T) {
 		status      int
 	}{
 		{"removed", `DELETE FROM workspace_members WHERE user_id = 'admin-user'`, http.StatusSeeOther},
-		{"downgraded", `UPDATE workspace_members SET role = 'USER' WHERE user_id = 'admin-user'`, http.StatusForbidden},
+		{"downgraded", `UPDATE workspace_members SET role = 'USER' WHERE user_id = 'admin-user'`, http.StatusNoContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newInvestmentsRBACHarness(t, nil)
 			session := h.session(t, "admin-user", "workspace-rbac")
-			h.assertAccess(t, session, http.StatusNoContent, &models.WorkspaceMember{
+			h.assertAccess(t, session, http.StatusNoContent, http.StatusNoContent, &models.WorkspaceMember{
 				UserID: "admin-user", WorkspaceID: "workspace-rbac", Role: models.RoleAdmin,
 			})
 			h.exec(t, tc.query)
-			h.assertAccess(t, session, tc.status, nil)
+			if tc.name == "removed" {
+				h.assertAccess(t, session, http.StatusSeeOther, http.StatusSeeOther, nil)
+			} else {
+				h.assertAccess(t, session, http.StatusNoContent, http.StatusForbidden, &models.WorkspaceMember{
+					UserID: "admin-user", WorkspaceID: "workspace-rbac", Role: models.RoleUser,
+				})
+			}
 		})
 	}
 }
@@ -233,7 +245,7 @@ func TestInvestmentsRBACMissingOrInvalidContext(t *testing.T) {
 			case "revoked-session":
 				h.exec(t, `UPDATE sessions SET revoked_at = unixepoch() WHERE user_id = 'admin-user'`)
 			}
-			h.assertAccess(t, session, http.StatusSeeOther, nil)
+			h.assertAccess(t, session, http.StatusSeeOther, http.StatusSeeOther, nil)
 		})
 	}
 }
@@ -287,6 +299,6 @@ func TestInvestmentsRBACNewWorkspacesKeepAdminWithoutPersistedTokens(t *testing.
 		if err != nil || member.Role != models.RoleAdmin || member.CustomPermissionsRaw != "[]" || len(member.CustomPermissions) != 0 {
 			t.Fatalf("new workspace membership=%+v, err=%v", member, err)
 		}
-		h.assertAccess(t, h.session(t, userID, ws), http.StatusNoContent, &member)
+		h.assertAccess(t, h.session(t, userID, ws), http.StatusNoContent, http.StatusNoContent, &member)
 	}
 }

@@ -131,6 +131,18 @@ Os buckets são locais ao processo e são perdidos em uma reinicialização. Em 
 - Preserve tambem os uploads.
 - Teste restore antes de confiar no processo.
 
+O backup exportado pelo painel contem somente o banco SQLite. Ele nao inclui `data/uploads`, anexos, comprovantes ou imagens, e o restore administrativo nao restaura nem apaga esses arquivos. Para backup completo, use o pacote operacional com uploads.
+
+Todo backup valido de versao suportada deve continuar restauravel nas versoes posteriores enquanto houver caminho de migrations suportado. O contrato de compatibilidade avalia formato reconhecido, manifesto v1 (quando presente), schema, migrations, integridade, foreign keys e estrutura minima; nao usa o numero da beta como criterio arbitrario. Schema ou formato futuro e rejeitado antes de qualquer alteracao do banco ativo.
+
+Manifesto v1 e validado por SHA-256, tamanho e schema; renomear o `.db` nao invalida o manifesto, porque a identidade e comprovada pelo conteudo e nao pelo nome fisico. O campo `file` do manifesto precisa ser um nome simples seguro e nunca e usado para resolver caminhos. Se o manifesto for enviado e falhar, nao existe fallback automatico para restauracao sem manifesto.
+
+Backup SQLite bruto sem manifesto (exportacao do painel) exige confirmacao explicita e informada e passa pelas mesmas validacoes estruturais, de integridade e foreign keys. O checksum do manifesto e evidencia de integridade, nao autenticacao criptografica contra substituicao simultanea de banco e manifesto por quem controla o filesystem.
+
+As mensagens de erro distinguem categorias seguras (manifesto ausente/invalido, checksum ou tamanho divergente, arquivo nao SQLite, corrupcao, schema futuro/incompativel, foreign keys, timeout e limite de tamanho) sem expor caminhos internos, SQL, conteudo de backups ou dados financeiros. Os logs registram o motivo categorizado para diagnostico.
+
+O restore administrativo e o restore de setup preservam autenticacao ADMIN/sessao recente/CSRF/rate limit e token de setup/CSRF/rate limit, respectivamente. O painel aceita ate 50 MiB e o setup ate 32 MiB; as rotas de restore usam prazos delimitados de 15 minutos para leitura e resposta. Configuracao de proxy deve permitir os mesmos limites.
+
 ## Permissoes
 
 Os arquivos de dados devem ficar em diretorios que apenas o usuario da aplicacao possa alterar.

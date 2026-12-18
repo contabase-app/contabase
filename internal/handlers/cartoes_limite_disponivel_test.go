@@ -389,8 +389,10 @@ func TestCreditCardAvailableLimitDashboardAndInvoiceShowSameValue(t *testing.T) 
 	if err != nil {
 		t.Fatalf("build fatura data: %v", err)
 	}
-	dashData := BuildDashboardData(db, "user-"+wsID, wsID)
-
+	dashData, err := BuildDashboardData(db, "user-"+wsID, wsID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(dashData.Cards) != 1 {
 		t.Fatalf("dashboard cards = %d, want 1", len(dashData.Cards))
 	}

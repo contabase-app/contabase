@@ -10,13 +10,112 @@
         <header class="sheet-topbar sheet-lancamento-header flex-none">
             <div class="min-w-0 flex-1">
                 <p class="sheet-eyebrow">Lançamentos</p>
-                <h2 id="lancamento-sheet-title" class="sheet-title" data-sheet-title-mode="{{if .IsEdit}}edit{{else}}create{{end}}">{{if .IsEdit}}Editar lançamento{{else if eq .TipoInicial "receita"}}Nova receita{{else if eq .TipoInicial "transferencia"}}Nova transferência{{else}}Nova despesa{{end}}</h2>
-                <p id="lancamento-sheet-context" class="sheet-subtitle">{{if .IsEdit}}{{if .IsSeriesEdit}}Você escolherá o escopo antes de salvar.{{else}}Revise os dados e confirme.{{end}}{{else}}Preencha os campos e confirme.{{end}}</p>
+                <h2 id="lancamento-sheet-title" class="sheet-title" data-sheet-title-mode="{{if .ReadOnly}}view{{else if .IsEdit}}edit{{else}}create{{end}}">{{if .ReadOnly}}Detalhes do lançamento{{else if .IsEdit}}Editar lançamento{{else if eq .TipoInicial "receita"}}Nova receita{{else if eq .TipoInicial "transferencia"}}Nova transferência{{else}}Nova despesa{{end}}</h2>
+                <p id="lancamento-sheet-context" class="sheet-subtitle">{{if .ReadOnly}}Consulta somente leitura para o seu perfil.{{else if .IsEdit}}{{if .IsSeriesEdit}}Você escolherá o escopo antes de salvar.{{else}}Revise os dados e confirme.{{end}}{{else}}Preencha os campos e confirme.{{end}}</p>
             </div>
             <button type="button" class="sheet-close-btn sheet-lancamento-close flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-all active:scale-95" data-onclick="closeBottomSheet" aria-label="Fechar formulário">
                 <i data-lucide="x" class="h-5 w-5" aria-hidden="true"></i>
             </button>
         </header>
+        {{if .ReadOnly}}
+        <div class="sheet-lancamento-body flex-1 min-h-0 overflow-y-auto scrollbar-hide" data-form-scroll>
+            <div id="lancamento-form-error-region" class="sheet-error-region" aria-live="assertive" aria-atomic="true">
+                <div id="lancamento-form-error" class="hidden"></div>
+            </div>
+            <div class="space-y-4" data-readonly-transaction="{{.EditID}}">
+                <section class="sheet-card sheet-meta-card" aria-label="Dados do lançamento">
+                    <p><span class="sheet-meta-row__label">Situação:</span> {{if eq .StatusInicial "pending"}}Pendente{{else if eq .PaymentType "INCOME"}}Recebido{{else}}Pago{{end}}</p>
+                    <p class="mt-1"><span class="sheet-meta-row__label">Valor:</span> <strong data-sensitive>{{.ValorPreenchido}}</strong></p>
+                    <p class="mt-1"><span class="sheet-meta-row__label">Descrição:</span> {{.DescricaoPreenchida}}</p>
+                    <p class="mt-1"><span class="sheet-meta-row__label">Data:</span> {{.DataPreenchida}}</p>
+                    {{if .VencimentoDisplay}}<p class="mt-1"><span class="sheet-meta-row__label">Vencimento:</span> {{.VencimentoDisplay}}</p>{{end}}
+                    {{if .CompetenciaDisplay}}<p class="mt-1"><span class="sheet-meta-row__label">Competência:</span> {{.CompetenciaDisplay}}</p>{{end}}
+                    {{if .PaidAtDisplay}}<p class="mt-1"><span class="sheet-meta-row__label">{{.PaidAtLabel}}:</span> {{.PaidAtDisplay}}</p>{{end}}
+                    {{if .ScheduledPaymentDisplay}}<p class="mt-1"><span class="sheet-meta-row__label">Agendado para:</span> {{.ScheduledPaymentDisplay}}</p>{{end}}
+                    <p class="mt-1"><span class="sheet-meta-row__label">Conta:</span> {{if .PaymentAccountName}}{{.PaymentAccountName}}{{else}}{{.OrigemNome}}{{end}}</p>
+                    {{if .DestinoNome}}<p class="mt-1"><span class="sheet-meta-row__label">Conta de destino:</span> {{.DestinoNome}}</p>{{end}}
+                    {{if .CategoriaNome}}<p class="mt-1"><span class="sheet-meta-row__label">Categoria:</span> {{.CategoriaNome}}</p>{{end}}
+                </section>
+                {{if .CanSettleAction}}
+                <section class="sheet-card" aria-label="Liquidação">
+                    <div data-payment-id="{{.EditID}}"
+                        data-payment-context="lancamentos"
+                        data-payment-post-url="/transacoes/{{.EditID}}/status-pagamento"
+                        data-payment-target="#tx-{{.EditID}}"
+                        data-payment-swap="outerHTML"
+                        data-payment-description="{{.PaymentDescription}}"
+                        data-payment-amount="{{.PaymentAmountDisplay}}"
+                        data-payment-type="{{.PaymentType}}"
+                        data-payment-account-id="{{.PaymentAccountID}}"
+                        data-payment-account-name="{{.PaymentAccountName}}"
+                        data-payment-account-change-allowed="{{if .PaymentAccountChangeAllowed}}true{{else}}false{{end}}">
+                        <button type="button" class="ui-btn ui-btn--primary w-full" data-payment-confirm>
+                            <i data-lucide="check" class="h-4 w-4" aria-hidden="true"></i>
+                            <span>{{if eq .PaymentType "INCOME"}}Confirmar recebimento{{else}}Confirmar pagamento{{end}}</span>
+                        </button>
+                    </div>
+                </section>
+                {{end}}
+                {{if .AnotacoesPreenchidas}}
+                <section class="sheet-card" aria-label="Anotações">
+                    <h3 class="sheet-meta-row__label">Anotações</h3>
+                    <p class="mt-1 whitespace-pre-wrap text-xs text-[var(--cb-text-main)]">{{.AnotacoesPreenchidas}}</p>
+                </section>
+                {{end}}
+                <section class="sheet-card" aria-label="Comprovante">
+                    <h3 class="sheet-meta-row__label">Comprovante</h3>
+                    {{if .AttachmentViewURL}}
+                        {{if .CanViewAttachment}}
+                        <div class="sheet-attachment mt-2">
+                            <i data-lucide="paperclip" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+                            <span class="min-w-0 flex-1 truncate">Comprovante existente</span>
+                            <a href="{{.AttachmentDownloadURL}}" class="sheet-attachment__link">Baixar anexo</a>
+                        </div>
+                        {{else}}
+                        <p class="mt-1 text-xs text-[var(--cb-text-muted)]">Comprovante existente indisponível para consulta neste perfil.</p>
+                        {{end}}
+                    {{else if .CanUploadAttachment}}
+                    <form hx-post="/transacoes/{{.EditID}}/anexo" hx-encoding="multipart/form-data" hx-target="#bottom-sheet-container" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button[type='submit']" class="mt-2 space-y-3">
+                        <label for="anexoLancamentoReadOnly" class="sheet-field-label">Anexar arquivo</label>
+                        <input id="anexoLancamentoReadOnly" type="file" name="anexo" required accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                            class="sheet-file-input block w-full rounded-xl border border-dashed px-3 py-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:px-3 file:py-1.5 file:text-xs file:font-semibold">
+                        <button type="submit" class="ui-btn ui-btn--secondary w-full">
+                            <i data-lucide="paperclip" class="h-4 w-4" aria-hidden="true"></i>
+                            <span>Anexar comprovante</span>
+                        </button>
+                    </form>
+                    {{else}}
+                    <p class="mt-1 text-xs text-[var(--cb-text-muted)]">Nenhum comprovante anexado.</p>
+                    {{end}}
+                </section>
+                {{if or .AuditCreatedBy .AuditUpdatedAt}}
+                <section class="sheet-card sheet-meta-card" aria-label="Auditoria do lançamento">
+                    <p><span class="sheet-meta-row__label">Lançado por:</span> {{if .AuditCreatedBy}}{{.AuditCreatedBy}}{{else}}-{{end}}</p>
+                    <p class="mt-1"><span class="sheet-meta-row__label">Última alteração:</span> {{if .AuditUpdatedAt}}{{.AuditUpdatedAt}}{{else}}-{{end}}</p>
+                </section>
+                {{end}}
+                {{if .StatusHistory}}
+                <section class="sheet-card sheet-history" aria-label="Histórico de pagamento">
+                    <h4 class="sheet-history__title">Histórico de pagamento</h4>
+                    {{range .StatusHistory}}
+                    <div class="sheet-history__row">
+                        <div class="min-w-0">
+                            <p class="sheet-history__change">{{.PreviousStatusLabel}} → {{.NewStatusLabel}}</p>
+                            <p class="sheet-history__meta">por {{.UserName}} em {{.CreatedAtLabel}} · {{.SourceLabel}}</p>
+                        </div>
+                        {{if or (ne .PreviousPaidAt "-") (ne .NewPaidAt "-")}}
+                        <span class="sheet-history__dates">{{if ne .PreviousPaidAt "-"}}{{.PreviousPaidAt}}{{else}}-{{end}} → {{if ne .NewPaidAt "-"}}{{.NewPaidAt}}{{else}}-{{end}}</span>
+                        {{end}}
+                    </div>
+                    {{end}}
+                </section>
+                {{end}}
+            </div>
+        </div>
+        <div data-form-footer class="sheet-form-footer flex-none">
+            <button type="button" class="ui-btn ui-btn--secondary sheet-footer-btn" data-onclick="closeBottomSheet">Fechar</button>
+        </div>
+        {{else}}
         <div class="sheet-tabs-wrap flex-none">
             <div class="sheet-tabs grid min-w-0 grid-cols-3 gap-1 rounded-xl border p-1" role="group" aria-label="Tipo de movimentação">
                 <button type="button" data-type="despesa" aria-pressed="{{if or (eq .TipoInicial "") (eq .TipoInicial "despesa")}}true{{else}}false{{end}}" class="tab-button h-11 rounded-lg px-1 {{if or (eq .TipoInicial "") (eq .TipoInicial "despesa")}}is-active-despesa{{end}}">
@@ -615,6 +714,7 @@
                 <span>Salvar</span>
             </button>
         </div>
+        {{end}}
         </section>
     </div>
 </div>

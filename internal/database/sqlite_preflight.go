@@ -4,11 +4,23 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"strings"
 )
+
+var (
+	ErrSQLiteSchemaFuture       = errors.New("SQLite schema is newer than supported")
+	ErrSQLiteSchemaIncompatible = errors.New("SQLite schema is incompatible")
+)
+
+// CurrentSchemaVersion reports the highest schema version this runtime can
+// open and migrate.
+func CurrentSchemaVersion() int {
+	return currentSchemaVersion
+}
 
 type sqlite79Reader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -103,14 +115,18 @@ func sqlite79Markers(q sqlite79Reader, objects map[string]cancellationSchemaObje
 	defer rows.Close()
 	i := 0
 	version := 0
+	supportedMax := sqliteRuntimeMigrations[len(sqliteRuntimeMigrations)-1].version
 	for rows.Next() {
 		var v int
 		var name string
 		if err := rows.Scan(&v, &name); err != nil {
 			return 0, err
 		}
+		if v > supportedMax {
+			return 0, fmt.Errorf("%w: migration %d is newer than %d", ErrSQLiteSchemaFuture, v, supportedMax)
+		}
 		if i >= len(sqliteRuntimeMigrations) || v != sqliteRuntimeMigrations[i].version || name != sqliteRuntimeMigrations[i].name {
-			return 0, fmt.Errorf("unsupported or incomplete SQLite migration registry at version %d", v)
+			return 0, fmt.Errorf("%w: unsupported or incomplete migration registry at version %d", ErrSQLiteSchemaIncompatible, v)
 		}
 		i++
 		version = v

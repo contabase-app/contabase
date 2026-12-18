@@ -28,6 +28,7 @@ type FaturasHandler struct {
 	Templates              TemplateEngine
 	WorkspaceID            string
 	UserID                 string
+	Role                   string
 	paymentWriterTestHooks *invoicePaymentWriterTestHooks
 }
 
@@ -47,69 +48,74 @@ type FaturaData struct {
 	// OOBContent replaces the complete invoice composition in the invoice hub.
 	// It prevents the summary, action panel and transaction list from settling
 	// at different moments after a financial mutation.
-	OOBContent              bool
-	InvoiceID               string
-	CardName                string
-	CardIcon                string
-	CardColor               string
-	CardProviderSlug        string
-	CardProviderMark        string
-	CardProviderLogoPath    string
-	AccountID               string
-	HasActiveFilter         bool
-	FilterLabel             string
-	ClearFiltersURL         string
-	Reference               string
-	NextReference           string
-	Status                  string
-	StatusLabel             string
-	StatusIcon              string
-	StatusBadgeClass        string
-	CycleLabel              string
-	FinancialLabel          string
-	HasCycleBadge           bool
-	HasFinancialBadge       bool
-	MonthOptions            []MonthOption
-	MesAnteriorURL          string
-	MesSeguinteURL          string
-	ClosingLabel            string
-	DueLabel                string
-	Total                   MoneyDisplay
-	CreditLimit             MoneyDisplay
-	HasCreditLimit          bool
-	LimitUsed               MoneyDisplay
-	LimitAvailable          MoneyDisplay
-	LimitPercent            int
-	SortOrder               string
-	SortRecentURL           string
-	SortChronologicalURL    string
-	InitialVisibleItems     int
-	VisibleItemCountLabel   string
-	HiddenItemCountLabel    string
-	LoadMoreButtonLabel     string
-	Transactions            []TransactionRow
-	TransactionGroups       []TransactionDayGroup
-	PaymentAccounts         []InvoicePaymentAccountOption
-	DefaultPaymentAccountID string
-	CanAttemptPayment       bool
-	CanSubmitPayment        bool
-	CanMutateItems          bool
-	PaymentDisabledReason   string
-	InvoicePayments         []InvoicePaymentRow
-	TotalPaid               MoneyDisplay
-	PendingAmount           MoneyDisplay
-	PendingAmountInput      string
-	PaymentDateInput        string
-	HasPayments             bool
-	HasLegacyPaymentSummary bool
-	LegacyPaymentNotice     string
-	GeneralRefunds          []InvoiceGeneralRefundRow
-	HasGeneralRefunds       bool
-	IsBusiness              bool
-	ActiveWorkspaceName     string
-	ShowSensitiveWarning    bool
-	SensitiveWarningText    string
-	HideMonthNavigation     bool
+	OOBContent                bool
+	InvoiceID                 string
+	CardName                  string
+	CardIcon                  string
+	CardColor                 string
+	CardProviderSlug          string
+	CardProviderMark          string
+	CardProviderLogoPath      string
+	AccountID                 string
+	HasActiveFilter           bool
+	FilterLabel               string
+	ClearFiltersURL           string
+	Reference                 string
+	NextReference             string
+	Status                    string
+	StatusLabel               string
+	StatusIcon                string
+	StatusBadgeClass          string
+	CycleLabel                string
+	FinancialLabel            string
+	HasCycleBadge             bool
+	HasFinancialBadge         bool
+	MonthOptions              []MonthOption
+	MesAnteriorURL            string
+	MesSeguinteURL            string
+	ClosingLabel              string
+	DueLabel                  string
+	Total                     MoneyDisplay
+	CreditLimit               MoneyDisplay
+	HasCreditLimit            bool
+	LimitUsed                 MoneyDisplay
+	LimitAvailable            MoneyDisplay
+	LimitPercent              int
+	SortOrder                 string
+	SortRecentURL             string
+	SortChronologicalURL      string
+	InitialVisibleItems       int
+	VisibleItemCountLabel     string
+	HiddenItemCountLabel      string
+	LoadMoreButtonLabel       string
+	Transactions              []TransactionRow
+	TransactionGroups         []TransactionDayGroup
+	PaymentAccounts           []InvoicePaymentAccountOption
+	DefaultPaymentAccountID   string
+	CanAttemptPayment         bool
+	CanSubmitPayment          bool
+	CanMutateItems            bool
+	HideRefundActions         bool
+	PartialPaymentRequestID   string
+	PartialPaymentWorkspaceID string
+	PartialPaymentActorID     string
+	PartialPaymentRequiresKey bool
+	PaymentDisabledReason     string
+	InvoicePayments           []InvoicePaymentRow
+	TotalPaid                 MoneyDisplay
+	PendingAmount             MoneyDisplay
+	PendingAmountInput        string
+	PaymentDateInput          string
+	HasPayments               bool
+	HasLegacyPaymentSummary   bool
+	LegacyPaymentNotice       string
+	GeneralRefunds            []InvoiceGeneralRefundRow
+	HasGeneralRefunds         bool
+	IsBusiness                bool
+	ActiveWorkspaceName       string
+	ShowSensitiveWarning      bool
+	SensitiveWarningText      string
+	HideMonthNavigation       bool
 	// IsFaturasIndex distinguishes the invoice hub from the direct, shareable
 	// invoice detail route. The hub already presents the selected card in its
 	// carousel, so repeating the card identity in the detail is unnecessary.
@@ -197,6 +203,7 @@ type FaturaEmptyData struct {
 	PreviousURL         string
 	NextURL             string
 	OpenInvoiceURL      string
+	HideOpenInvoice     bool
 	IsFaturasIndex      bool
 }
 
@@ -217,6 +224,33 @@ func (h *FaturasHandler) populateFaturasIndexShellData(data *FaturasIndexData) {
 	data.IsBusiness = workspaceType(h.DB, h.WorkspaceID) == models.WorkspaceTypeBusiness
 	data.ActiveWorkspaceName = queryWorkspaceName(h.DB, h.WorkspaceID)
 	data.AppShellAccess = QueryAppShellAccess(h.DB, h.WorkspaceID, h.UserID, data.IsBusiness)
+}
+
+func (h FaturasHandler) applyRoleToFaturaData(data *FaturaData) {
+	if data == nil {
+		return
+	}
+	canMutateItems := rolePermissionForPresentationOnly(h.Role, "transactions:update") ||
+		rolePermissionForPresentationOnly(h.Role, "transactions:delete") ||
+		rolePermissionForPresentationOnly(h.Role, "invoices:status_update")
+	data.CanMutateItems = data.CanMutateItems && canMutateItems
+	canSettle := rolePermissionForPresentationOnly(h.Role, models.PermissionTransactionsSettle)
+	data.CanAttemptPayment = data.CanAttemptPayment && canSettle
+	data.CanSubmitPayment = data.CanSubmitPayment && data.CanAttemptPayment
+	data.HideRefundActions = !rolePermissionForPresentationOnly(h.Role, "invoices:status_update") ||
+		!rolePermissionForPresentationOnly(h.Role, "transactions:update")
+	data.PartialPaymentWorkspaceID = h.WorkspaceID
+	data.PartialPaymentActorID = h.UserID
+	data.PartialPaymentRequiresKey = !rolePermissionForPresentationOnly(h.Role, "invoices:status_update")
+}
+
+func (h *FaturasHandler) buildFaturaDataForRole(invoiceID, sortOrder string) (FaturaData, error) {
+	data, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, sortOrder)
+	if err != nil {
+		return data, err
+	}
+	h.applyRoleToFaturaData(&data)
+	return data, nil
 }
 
 // HandleFaturasIndex is the canonical workspace view for credit-card invoices.
@@ -347,7 +381,7 @@ func (h *FaturasHandler) buildFaturasIndexData(r *http.Request) (FaturasIndexDat
 
 	selectedCard := cards[selectedIndex]
 	if selectedCard.InvoiceID != "" {
-		fatura, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, selectedCard.InvoiceID, faturaSortOrderFromRequest(r))
+		fatura, err := h.buildFaturaDataForRole(selectedCard.InvoiceID, faturaSortOrderFromRequest(r))
 		if err != nil {
 			return FaturasIndexData{}, fmt.Errorf("carregar fatura selecionada: %w", err)
 		}
@@ -372,6 +406,7 @@ func (h *FaturasHandler) buildFaturasIndexData(r *http.Request) (FaturasIndexDat
 	}
 
 	data.SelectedEmpty = faturasIndexEmptyData(selectedCard, month, year, faturaSortOrderFromRequest(r))
+	data.SelectedEmpty.HideOpenInvoice = !rolePermissionForPresentationOnly(h.Role, "invoices:status_update")
 	return data, nil
 }
 
@@ -660,7 +695,7 @@ func (h *FaturasHandler) HandleExibirFaturaPorID(w http.ResponseWriter, r *http.
 		return
 	}
 
-	data, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, faturaSortOrderFromRequest(r))
+	data, err := h.buildFaturaDataForRole(invoiceID, faturaSortOrderFromRequest(r))
 	if err != nil {
 		log.Printf("build fatura by id error: %v", err)
 		respondInvoiceDataError(w, r, err)
@@ -711,7 +746,7 @@ func (h *FaturasHandler) HandleExibirFaturaPorCartaoMes(w http.ResponseWriter, r
 		return
 	}
 
-	data, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, faturaSortOrderFromRequest(r))
+	data, err := h.buildFaturaDataForRole(invoiceID, faturaSortOrderFromRequest(r))
 	if err != nil {
 		log.Printf("build fatura by card month error: %v", err)
 		respondInvoiceDataError(w, r, err)
@@ -768,7 +803,7 @@ func (h *FaturasHandler) HandleAbrirFaturaPorCartaoMes(w http.ResponseWriter, r 
 			return
 		}
 	}
-	data, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, faturaSortOrderFromRequest(r))
+	data, err := h.buildFaturaDataForRole(invoiceID, faturaSortOrderFromRequest(r))
 	if err != nil {
 		log.Printf("build fatura after open error: %v", err)
 		respondInvoiceDataError(w, r, err)
@@ -893,21 +928,38 @@ func projectedInvoiceMonths(baseMonth time.Time, count int, closingDay, dueDay i
 	return result
 }
 
+const (
+	invoicePaymentResultHeader           = "X-Contabase-Payment-Result"
+	invoicePaymentResultConfirmed        = "confirmed"
+	invoicePaymentResultRejected         = "rejected"
+	invoicePaymentResultConflictPayload  = "conflict_payload"
+	invoicePaymentResultConflictReversed = "conflict_reversed"
+	invoicePaymentResultConflictState    = "conflict_state"
+	invoicePaymentResultIndeterminate    = "indeterminate"
+)
+
+func writeInvoicePaymentError(w http.ResponseWriter, status int, result, message string) {
+	if strings.TrimSpace(result) != "" {
+		w.Header().Set(invoicePaymentResultHeader, result)
+	}
+	http.Error(w, message, status)
+}
+
 func (h *FaturasHandler) HandlePagarFatura(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "dados inválidos", http.StatusBadRequest)
+		writeInvoicePaymentError(w, http.StatusBadRequest, invoicePaymentResultRejected, "dados inválidos")
 		return
 	}
 
 	invoiceID := r.FormValue("invoice_id")
 	paymentAccountID := r.FormValue("payment_account_id")
 	if invoiceID == "" || paymentAccountID == "" {
-		http.Error(w, "fatura e conta de pagamento são obrigatórias", http.StatusBadRequest)
+		writeInvoicePaymentError(w, http.StatusBadRequest, invoicePaymentResultRejected, "fatura e conta de pagamento são obrigatórias")
 		return
 	}
 
 	if h.WriterDB == nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
 		return
 	}
 	if h.paymentWriterTestHooks != nil && h.paymentWriterTestHooks.beforeBegin != nil {
@@ -915,15 +967,35 @@ func (h *FaturasHandler) HandlePagarFatura(w http.ResponseWriter, r *http.Reques
 	}
 	tx, err := h.WriterDB.BeginTx(r.Context(), nil)
 	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
 		return
 	}
 	defer tx.Rollback()
 	if h.paymentWriterTestHooks != nil && h.paymentWriterTestHooks.afterBegin != nil {
 		if err := h.paymentWriterTestHooks.afterBegin(tx); err != nil {
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
 			return
 		}
+	}
+
+	member, membershipErr := currentWorkspaceMember(tx, h.WorkspaceID, h.UserID)
+	if membershipErr != nil {
+		if errors.Is(membershipErr, errWorkspaceMembershipDenied) {
+			writeInvoicePaymentError(w, http.StatusForbidden, invoicePaymentResultRejected, "forbidden")
+			return
+		}
+		if requestContextError(r.Context().Err()) || requestContextError(membershipErr) {
+			writeInvoicePaymentError(w, http.StatusRequestTimeout, invoicePaymentResultIndeterminate, "request timeout")
+			return
+		}
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
+		return
+	}
+	canSettle := models.HasPermission(&member, models.PermissionTransactionsSettle)
+	canManageStatus := models.HasPermission(&member, "invoices:status_update")
+	if !canSettle {
+		writeInvoicePaymentError(w, http.StatusForbidden, invoicePaymentResultRejected, "forbidden")
+		return
 	}
 
 	var cardAccountID, status, reference, cardName string
@@ -934,46 +1006,7 @@ func (h *FaturasHandler) HandlePagarFatura(w http.ResponseWriter, r *http.Reques
 		WHERE i.id = ? AND a.workspace_id = ? AND a.type = ?
 	`, invoiceID, h.WorkspaceID, models.AccountTypeCreditCard).Scan(&cardAccountID, &status, &reference, &cardName)
 	if err != nil {
-		http.Error(w, "fatura não autorizada ou não encontrada", http.StatusNotFound)
-		return
-	}
-	if status == models.InvoiceStatusPaid {
-		http.Error(w, "fatura já está paga", http.StatusConflict)
-		return
-	}
-
-	var paymentAccountType string
-	err = tx.QueryRow(`
-		SELECT type FROM accounts
-		WHERE id = ? AND workspace_id = ? AND type IN (?, ?)
-	`, paymentAccountID, h.WorkspaceID, models.AccountTypeChecking, models.AccountTypeSavings).Scan(&paymentAccountType)
-	if err != nil {
-		http.Error(w, "conta corrente de pagamento não autorizada ou não encontrada", http.StatusBadRequest)
-		return
-	}
-
-	snapshot, err := loadInvoiceFinancialSnapshotTx(tx, h.WorkspaceID, invoiceID)
-	if err != nil {
-		http.Error(w, "erro ao carregar estado financeiro da fatura", http.StatusInternalServerError)
-		return
-	}
-	if err := validateInvoiceForNewPayment(snapshot); err != nil {
-		if errors.Is(err, errInvoiceStateTransitionConflict) {
-			http.Error(w, "estado financeiro da fatura não permite novo pagamento", http.StatusConflict)
-		} else {
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-		}
-		return
-	}
-	total := snapshot.Total
-	if total <= 0 {
-		http.Error(w, "fatura sem valor para pagar", http.StatusBadRequest)
-		return
-	}
-	totalPaid := snapshot.EffectivePaid
-	pendingAmount := CalculateInvoicePendingAmount(total, totalPaid)
-	if pendingAmount <= 0 {
-		http.Error(w, "fatura sem saldo pendente para pagar", http.StatusBadRequest)
+		writeInvoicePaymentError(w, http.StatusNotFound, invoicePaymentResultRejected, "fatura não autorizada ou não encontrada")
 		return
 	}
 
@@ -983,89 +1016,265 @@ func (h *FaturasHandler) HandlePagarFatura(w http.ResponseWriter, r *http.Reques
 	}
 	rawAmount := strings.TrimSpace(r.FormValue("payment_amount"))
 	if paymentMode != "settle" && paymentMode != "partial" {
-		http.Error(w, "modo de pagamento inválido", http.StatusUnprocessableEntity)
+		writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "modo de pagamento inválido")
 		return
 	}
 	if paymentMode == "partial" && rawAmount == "" {
-		http.Error(w, "informe o valor do pagamento parcial", http.StatusUnprocessableEntity)
+		writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "informe o valor do pagamento parcial")
 		return
 	}
 	if paymentMode == "settle" && r.FormValue("confirm_settle") != "1" {
-		http.Error(w, "confirmação obrigatória para quitar fatura", http.StatusConflict)
+		writeInvoicePaymentError(w, http.StatusConflict, invoicePaymentResultConflictState, "confirmação obrigatória para quitar fatura")
 		return
 	}
-
-	paymentAmount := pendingAmount
+	var parsedRawAmount int64
 	if rawAmount != "" {
-		parsedAmount, err := parseCurrency(rawAmount)
-		if err != nil {
-			http.Error(w, "valor de pagamento inválido", http.StatusUnprocessableEntity)
+		parsedAmount, parseErr := parseCurrency(rawAmount)
+		if parseErr != nil {
+			writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "valor de pagamento inválido")
 			return
 		}
-		if parsedAmount > pendingAmount {
-			http.Error(w, "pagamento maior que o saldo pendente da fatura", http.StatusUnprocessableEntity)
-			return
-		}
-		paymentAmount = parsedAmount
+		parsedRawAmount = parsedAmount
 	}
 
 	now := time.Now().Unix()
 	paymentDate := now
-	if rawDate := strings.TrimSpace(r.FormValue("payment_date")); rawDate != "" {
-		parsedDate, err := parseDate(rawDate)
-		if err != nil {
-			http.Error(w, "data de pagamento inválida", http.StatusUnprocessableEntity)
+	rawDate := strings.TrimSpace(r.FormValue("payment_date"))
+	if rawDate != "" {
+		parsedDate, parseErr := parseDate(rawDate)
+		if parseErr != nil {
+			writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "data de pagamento inválida")
 			return
 		}
 		paymentDate = parsedDate
 	}
 
+	rawRequestID := strings.TrimSpace(r.FormValue("request_id"))
+	if rawRequestID == "" {
+		rawRequestID = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	}
+	requestKey := ""
+	if rawRequestID != "" {
+		parsedKey, keyErr := uuid.Parse(rawRequestID)
+		if keyErr != nil {
+			writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "identificador de operação inválido; reabra o pagamento")
+			return
+		}
+		requestKey = parsedKey.String()
+	}
+	if paymentMode == "partial" && requestKey == "" && !canManageStatus {
+		writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "formulário inválido; reabra o pagamento")
+		return
+	}
+
 	paymentTxID := uuid.NewString()
+	paymentRowID := uuid.NewString()
+	if paymentMode == "partial" && requestKey != "" {
+		paymentTxID = invoicePaymentOperationID(h.WorkspaceID, "tx", requestKey)
+		paymentRowID = invoicePaymentOperationID(h.WorkspaceID, "row", requestKey)
+		exists, compatible, reversed, err := inspectInvoicePaymentOperationTx(tx,
+			h.WorkspaceID, paymentTxID, h.UserID, invoiceID, paymentAccountID,
+			parsedRawAmount, paymentDate, rawDate != "", invoicePaymentDescription(cardName))
+		if err != nil {
+			if requestContextError(r.Context().Err()) || requestContextError(err) {
+				writeInvoicePaymentError(w, http.StatusRequestTimeout, invoicePaymentResultIndeterminate, "request timeout")
+				return
+			}
+			writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao validar operação de pagamento")
+			return
+		}
+		if exists {
+			if !compatible {
+				if reversed {
+					writeInvoicePaymentError(w, http.StatusConflict, invoicePaymentResultConflictReversed, "esta operação de pagamento foi revertida; inicie um novo pagamento")
+					return
+				}
+				writeInvoicePaymentError(w, http.StatusConflict, invoicePaymentResultConflictPayload, "esta operação de pagamento já foi utilizada com outros dados; inicie um novo pagamento")
+				return
+			}
+			w.Header().Set("Idempotency-Key", requestKey)
+			w.Header().Set(invoicePaymentResultHeader, invoicePaymentResultConfirmed)
+			_ = tx.Rollback()
+			if err := h.renderInvoiceAndDashboardOOB(w, r, invoiceID); err != nil {
+				log.Printf("render dashboard after invoice payment replay error: %v", err)
+				w.Header().Del(invoicePaymentResultHeader)
+				writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
+				return
+			}
+			return
+		}
+	}
+	if requestKey != "" {
+		w.Header().Set("Idempotency-Key", requestKey)
+	}
+
+	if status == models.InvoiceStatusPaid {
+		writeInvoicePaymentError(w, http.StatusConflict, invoicePaymentResultConflictState, "fatura já está paga")
+		return
+	}
+
+	var paymentAccountType string
+	err = tx.QueryRow(`
+		SELECT type FROM accounts
+		WHERE id = ? AND workspace_id = ? AND archived_at IS NULL AND type IN (?, ?)
+	`, paymentAccountID, h.WorkspaceID, models.AccountTypeChecking, models.AccountTypeSavings).Scan(&paymentAccountType)
+	if err != nil {
+		writeInvoicePaymentError(w, http.StatusBadRequest, invoicePaymentResultRejected, "conta corrente de pagamento não autorizada ou não encontrada")
+		return
+	}
+
+	snapshot, err := loadInvoiceFinancialSnapshotTx(tx, h.WorkspaceID, invoiceID)
+	if err != nil {
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao carregar estado financeiro da fatura")
+		return
+	}
+	if err := validateInvoiceForNewPayment(snapshot); err != nil {
+		if errors.Is(err, errInvoiceStateTransitionConflict) {
+			writeInvoicePaymentError(w, http.StatusConflict, invoicePaymentResultConflictState, "estado financeiro da fatura não permite novo pagamento")
+		} else {
+			writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
+		}
+		return
+	}
+	total := snapshot.Total
+	if total <= 0 {
+		writeInvoicePaymentError(w, http.StatusBadRequest, invoicePaymentResultRejected, "fatura sem valor para pagar")
+		return
+	}
+	totalPaid := snapshot.EffectivePaid
+	pendingAmount := CalculateInvoicePendingAmount(total, totalPaid)
+	if pendingAmount <= 0 {
+		writeInvoicePaymentError(w, http.StatusBadRequest, invoicePaymentResultRejected, "fatura sem saldo pendente para pagar")
+		return
+	}
+
+	if rawAmount != "" && parsedRawAmount > pendingAmount {
+		writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "pagamento maior que o saldo pendente da fatura")
+		return
+	}
+	if paymentMode == "settle" && rawAmount != "" && parsedRawAmount != pendingAmount {
+		writeInvoicePaymentError(w, http.StatusUnprocessableEntity, invoicePaymentResultRejected, "valor informado não corresponde à quitação integral do saldo pendente; use o pagamento parcial")
+		return
+	}
+	paymentAmount := pendingAmount
+	if paymentMode == "partial" && rawAmount != "" {
+		paymentAmount = parsedRawAmount
+	}
+
 	if err := execOneTx(tx, `
 		INSERT INTO transactions (id, workspace_id, user_id, account_id, type, amount, date, description, status, installment_number, total_installments, created_at, updated_at)
 		VALUES (?, ?, ?, ?, 'EXPENSE', ?, ?, ?, 'paid', 1, 1, ?, ?)
 	`, paymentTxID, h.WorkspaceID, h.UserID, paymentAccountID, paymentAmount, paymentDate, invoicePaymentDescription(cardName), now, now); err != nil {
-		http.Error(w, "erro ao registrar pagamento no extrato", http.StatusInternalServerError)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao registrar pagamento no extrato")
 		return
 	}
 
 	if err := execOneTx(tx, `
 		INSERT INTO invoice_payments (id, workspace_id, invoice_id, account_id, transaction_id, amount_cents, paid_at, note, source, reversed_at, created_by, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'manual', NULL, ?, ?)
-	`, uuid.NewString(), h.WorkspaceID, invoiceID, paymentAccountID, paymentTxID, paymentAmount, paymentDate, h.UserID, now); err != nil {
-		http.Error(w, "erro ao registrar pagamento da fatura", http.StatusInternalServerError)
+	`, paymentRowID, h.WorkspaceID, invoiceID, paymentAccountID, paymentTxID, paymentAmount, paymentDate, h.UserID, now); err != nil {
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao registrar pagamento da fatura")
 		return
 	}
 
 	if err := reconcileInvoiceAfterPaymentMutationTx(tx, h.WorkspaceID, invoiceID, now); err != nil {
 		if errors.Is(err, errInvoiceStateTransitionConflict) {
-			http.Error(w, "estado financeiro da fatura não permite novo pagamento", http.StatusConflict)
+			writeInvoicePaymentError(w, http.StatusConflict, invoicePaymentResultConflictState, "estado financeiro da fatura não permite novo pagamento")
 		} else {
-			http.Error(w, "erro ao reconciliar pagamento da fatura", http.StatusInternalServerError)
+			writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao reconciliar pagamento da fatura")
 		}
 		return
 	}
 
 	if err := services.ApplyBalanceEffect(tx, h.WorkspaceID, "EXPENSE", paymentAccountType, "paid", paymentAmount, paymentAccountID, "", now); err != nil {
-		http.Error(w, "erro ao debitar conta", http.StatusInternalServerError)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao debitar conta")
 		return
 	}
 
 	if _, _, _, _, _, err := ensureNextInvoiceTx(tx, h.WorkspaceID, cardAccountID, reference); err != nil {
-		http.Error(w, "erro ao abrir próxima fatura", http.StatusInternalServerError)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "erro ao abrir próxima fatura")
 		return
 	}
 
 	if err := tx.Commit(); err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
 		return
 	}
 
+	w.Header().Set(invoicePaymentResultHeader, invoicePaymentResultConfirmed)
 	if err := h.renderInvoiceAndDashboardOOB(w, r, invoiceID); err != nil {
 		log.Printf("render dashboard after invoice payment error: %v", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		w.Header().Del(invoicePaymentResultHeader)
+		writeInvoicePaymentError(w, http.StatusInternalServerError, invoicePaymentResultIndeterminate, "internal server error")
 		return
 	}
+}
+
+func invoicePaymentOperationID(workspaceID, kind, requestKey string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("invoice-payment\x00"+kind+"\x00"+workspaceID+"\x00"+requestKey)).String()
+}
+
+// inspectInvoicePaymentOperationTx is the durable idempotency read for partial
+// invoice payments. The operation identity is persisted in the existing
+// transaction/invoice_payment primary keys and unique transaction link; replay
+// succeeds only when the stored financial payload matches exactly. Reversed
+// operations or payload mismatches are rejected without creating a new debit.
+func inspectInvoicePaymentOperationTx(tx *sql.Tx, workspaceID, transactionID, actorID, invoiceID, accountID string, amount, paymentDate int64, dateProvided bool, description string) (bool, bool, bool, error) {
+	var (
+		txUserID, txType, txStatus, txAccountID, txDescription, txDestination, txInvoiceID                                     string
+		txAmount, txDate                                                                                                       int64
+		paymentID, paymentWorkspace, paymentInvoiceID, paymentAccountID, paymentCreatedBy, paymentSource, paymentTransactionID string
+		paymentAmount, paymentPaidAt                                                                                           int64
+		reversedAt                                                                                                             sql.NullInt64
+		hasPayment                                                                                                             int
+	)
+	err := tx.QueryRow(`
+		SELECT t.user_id, t.type, t.status, t.account_id, t.amount, t.date, t.description,
+			COALESCE(t.destination_account_id, ''), COALESCE(t.invoice_id, ''),
+			CASE WHEN ip.id IS NULL THEN 0 ELSE 1 END,
+			COALESCE(ip.id, ''), COALESCE(ip.workspace_id, ''), COALESCE(ip.invoice_id, ''),
+			COALESCE(ip.account_id, ''), COALESCE(ip.amount_cents, 0), COALESCE(ip.paid_at, 0),
+			COALESCE(ip.created_by, ''), COALESCE(ip.source, ''), COALESCE(ip.transaction_id, ''), ip.reversed_at
+		FROM transactions t
+		LEFT JOIN invoice_payments ip
+			ON ip.workspace_id = t.workspace_id AND ip.transaction_id = t.id
+		WHERE t.id = ? AND t.workspace_id = ?
+	`, transactionID, workspaceID).Scan(
+		&txUserID, &txType, &txStatus, &txAccountID, &txAmount, &txDate, &txDescription,
+		&txDestination, &txInvoiceID,
+		&hasPayment,
+		&paymentID, &paymentWorkspace, &paymentInvoiceID,
+		&paymentAccountID, &paymentAmount, &paymentPaidAt,
+		&paymentCreatedBy, &paymentSource, &paymentTransactionID, &reversedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, false, nil
+	}
+	if err != nil {
+		return false, false, false, err
+	}
+	compatible := hasPayment == 1 &&
+		paymentID != "" &&
+		paymentWorkspace == workspaceID &&
+		paymentInvoiceID == invoiceID &&
+		paymentAccountID == accountID &&
+		paymentAmount == amount &&
+		paymentCreatedBy == actorID &&
+		paymentSource == "manual" &&
+		paymentTransactionID == transactionID &&
+		!reversedAt.Valid &&
+		txUserID == actorID &&
+		txType == models.TransactionTypeExpense &&
+		txStatus == models.PaymentStatusPaid &&
+		txAccountID == accountID &&
+		txAmount == amount &&
+		txDescription == description &&
+		txDestination == "" &&
+		txInvoiceID == ""
+	if compatible && dateProvided {
+		compatible = txDate == paymentDate && paymentPaidAt == paymentDate
+	}
+	return true, compatible, reversedAt.Valid, nil
 }
 
 func (h *FaturasHandler) buildFaturaData(accountID string, sortOrder string) (FaturaData, error) {
@@ -1074,7 +1283,7 @@ func (h *FaturasHandler) buildFaturaData(accountID string, sortOrder string) (Fa
 	if err != nil {
 		return FaturaData{}, err
 	}
-	data, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, sortOrder)
+	data, err := h.buildFaturaDataForRole(invoiceID, sortOrder)
 	if err != nil {
 		return data, err
 	}
@@ -1091,12 +1300,13 @@ var (
 
 func buildFaturaDataForInvoice(db *sql.DB, workspaceID, invoiceID, sortOrder string) (FaturaData, error) {
 	data := FaturaData{
-		Title:               "Fatura",
-		UserInitials:        "VF",
-		InvoiceID:           invoiceID,
-		IsBusiness:          workspaceType(db, workspaceID) == models.WorkspaceTypeBusiness,
-		ActiveWorkspaceName: queryWorkspaceName(db, workspaceID),
-		SortOrder:           normalizeSortOrder(sortOrder, "desc"),
+		Title:                   "Fatura",
+		UserInitials:            "VF",
+		InvoiceID:               invoiceID,
+		PartialPaymentRequestID: uuid.NewString(),
+		IsBusiness:              workspaceType(db, workspaceID) == models.WorkspaceTypeBusiness,
+		ActiveWorkspaceName:     queryWorkspaceName(db, workspaceID),
+		SortOrder:               normalizeSortOrder(sortOrder, "desc"),
 	}
 
 	var closingUnix, dueUnix int64
@@ -2040,7 +2250,7 @@ func queryPaymentAccounts(db *sql.DB, workspaceID string) []InvoicePaymentAccoun
 	rows, err := db.Query(`
 		SELECT id, name, current_balance
 		FROM accounts
-		WHERE workspace_id = ? AND type IN (?, ?)
+		WHERE workspace_id = ? AND type IN (?, ?) AND archived_at IS NULL
 		ORDER BY type, name
 	`, workspaceID, models.AccountTypeChecking, models.AccountTypeSavings)
 	if err != nil {
@@ -3020,6 +3230,7 @@ func (h *FaturasHandler) renderNoInvoiceForPeriod(w http.ResponseWriter, r *http
 		PreviousURL:         faturaMonthURL(accountID, int(prev.Month()), prev.Year(), faturaSortOrderFromRequest(r)),
 		NextURL:             faturaMonthURL(accountID, int(next.Month()), next.Year(), faturaSortOrderFromRequest(r)),
 		OpenInvoiceURL:      fmt.Sprintf("/cartoes/%s/faturas/abrir?mes=%d&ano=%d", url.PathEscape(accountID), mes, ano),
+		HideOpenInvoice:     !rolePermissionForPresentationOnly(h.Role, "invoices:status_update"),
 	}
 	data.UserName, data.UserInitials = queryDashboardUser(h.DB, h.UserID)
 	data.ProfilePhotoURL = queryUserProfilePhotoURL(h.DB, h.UserID)
@@ -3044,7 +3255,7 @@ func (h *FaturasHandler) renderInvoiceAndDashboardOOB(w http.ResponseWriter, r *
 	if handled, err := h.renderFaturasIndexMutation(w, r, invoiceID, false); handled {
 		return err
 	}
-	invoiceData, err := buildFaturaDataForInvoice(h.DB, h.WorkspaceID, invoiceID, faturaSortOrderFromCurrentRequest(r))
+	invoiceData, err := h.buildFaturaDataForRole(invoiceID, faturaSortOrderFromCurrentRequest(r))
 	if err != nil {
 		return err
 	}

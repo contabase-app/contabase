@@ -1,0 +1,40 @@
+{
+  "fixture_id": "v1.0.0-beta.9-schema83-synthetic",
+  "application_version": "v1.0.0-beta.9",
+  "source_commit": "3f3760685e586c116f486c1580723aed436a8def",
+  "schema_version": 83,
+  "backup_format": "sqlite-single-file",
+  "fixture_format": "deterministic-plain-sql-logical-dump",
+  "fixture_sql": "schema83-synthetic.sql",
+  "fixture_sql_sha256": "b9ce34d9b07e6974e127b2edef8841399ded9a476ce8f490790b0959ea24391f",
+  "source_synthetic_backup_sha256": "0c768c34184bdf90525ae30be5c62d25a06ae43299c333b37c16accfd1400e1c",
+  "synthetic_only": true,
+  "generation_procedure": "Exact historical source commit compiled as a separate binary; initialized in an isolated disposable data directory with a random synthetic setup token; only synthetic records and one synthetic upload reference were created. The historical administrative SQLite backup path exported the database. The bytes were frozen as a readable SQL logical dump (DDL, synthetic rows, migration registry); no real backup or production data was used.",
+  "expected_schema_version_after_import": 84,
+  "expected_counts": {
+    "users": 2,
+    "workspaces": 2,
+    "workspace_members": 4,
+    "accounts": 7,
+    "transactions": 18,
+    "credit_cards": 1,
+    "invoices": 1,
+    "invoice_payments": 1,
+    "recurring_rules": 1,
+    "investments": 4,
+    "investment_purchases": 5,
+    "investment_valuations": 4,
+    "investment_withdrawals": 1,
+    "investment_withdrawal_allocations": 1,
+    "investment_valuation_closures": 0,
+    "investment_account_coverage_confirmations": 0
+  },
+  "expected_invariants": {
+    "sum_account_balances_cents": 1804456,
+    "sum_transactions_cents": 754345,
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "fabricated_closures": 0,
+    "fabricated_coverage_confirmations": 0
+  }
+}

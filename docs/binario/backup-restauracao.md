@@ -3,6 +3,12 @@
 No modo binario, os dados vivem em `/var/lib/contabase`.
 Isso inclui o banco SQLite, os uploads e os backups locais.
 
+## Diferenca entre backup do painel e pacote operacional
+
+O painel administrativo exporta apenas o banco SQLite em um `.db` avulso, sem manifesto e sem `uploads/`. Esse arquivo e restauravel no painel com a confirmacao explicita de backup sem manifesto ou acompanhado de um `.manifest.json` v1 correspondente; se o `.db` for renomeado, o manifesto continua valido desde que SHA-256, tamanho e schema confiram. Anexos, comprovantes, imagens e logos nao sao restaurados pelo painel: preserve `/var/lib/contabase/uploads` separadamente.
+
+O pacote operacional `backup-*` abaixo inclui banco, uploads, manifesto e checksums e e o caminho recomendado para recuperacao completa.
+
 ## O que precisa ser preservado
 
 - `/var/lib/contabase/contabase.db`
@@ -12,6 +18,16 @@ Isso inclui o banco SQLite, os uploads e os backups locais.
 - `AUTH_ENCRYPTION_KEY`
 - `SECURITY_MASTER_KEY`
 - `CONTABASE_SETUP_TOKEN`, ate o primeiro setup terminar
+
+## Compatibilidade e restauracao
+
+- Backups validos de versoes suportadas continuam restauraveis enquanto houver caminho de migrations suportado; a versao da aplicacao nao e usada como criterio arbitrario de rejeicao.
+- Manifesto v1 e validado por SHA-256, tamanho e schema; o nome fisico do `.db` pode ser diferente do campo `file`, que precisa apenas ser um nome simples seguro.
+- Backup SQLite bruto sem manifesto exige confirmacao explicita e passa pelas mesmas validacoes estruturais, de integridade e de foreign keys.
+- Schema futuro/desconhecido, corrupcao, checksum/tamanho divergente, manifesto invalido ou conflito entre manifesto e confirmacao sao rejeitados antes da troca do banco ativo.
+- O limite administrativo e 50 MiB; o restore pelo setup aceita ate 32 MiB. Ambas as rotas de restore usam prazos delimitados de 15 minutos para leitura e resposta, sem remover CSRF, token de setup, autenticacao ADMIN, sessao recente ou rate limit.
+- O rollback de banco e explicito pelo backup pre-migration/pre-restore; nao ha down migration automatica. A restauracao descarta gravacoes posteriores ao backup.
+- Referencias de anexos sao verificadas de forma nao destrutiva; arquivos ausentes sao registrados, mas uploads existentes nunca sao apagados para combinar com o banco restaurado.
 
 ## Pacote canonico manual
 

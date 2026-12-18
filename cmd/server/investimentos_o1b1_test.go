@@ -173,9 +173,12 @@ func TestInvestimentosO1B1Guards(t *testing.T) {
 			path := f.path() + op.suffix
 			requireInvestimentosStatus(t, f.h.request(t, op.method, path, "", form, true, false), 401)
 			requireInvestimentosStatus(t, f.h.request(t, op.method, path, "invalid-session", form, true, false), 401)
-			for _, user := range []string{"manager-user", "regular-user"} {
-				requireInvestimentosStatus(t, f.h.request(t, op.method, path, f.h.session(t, user, "workspace-rbac"), form, true, false), 403)
+			regular := f.h.session(t, "regular-user", "workspace-rbac")
+			wantRegular := 403
+			if op.method == "GET" {
+				wantRegular = 200
 			}
+			requireInvestimentosStatus(t, f.h.request(t, op.method, path, regular, form, true, false), wantRegular)
 			if op.method == "POST" {
 				requireInvestimentosStatus(t, f.h.request(t, op.method, path, f.h.admin, form, false, false), 403)
 				req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))

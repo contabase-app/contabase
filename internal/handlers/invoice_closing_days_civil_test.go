@@ -191,7 +191,13 @@ func TestInvoiceClosingDaysCivilConsistency(t *testing.T) {
 				t.Fatalf("faturas card label = %q, want %q", invoiceCard.ClosingDaysLabel, tc.wantCard)
 			}
 
-			dashboard := buildDashboardDataAt(db, "user-"+wsID, wsID, tc.now)
+			dashboard, err := buildDashboardDataAt(db, "user-"+wsID, wsID, tc.now)
+
+			if err != nil {
+
+				t.Fatal(err)
+
+			}
 			if len(dashboard.Cards) != 1 {
 				t.Fatalf("dashboard cards = %d, want 1", len(dashboard.Cards))
 			}
@@ -305,7 +311,13 @@ func TestInvoiceClosingDaysPreserveInvoiceStatuses(t *testing.T) {
 				}
 			}
 
-			dashboard := buildDashboardDataAt(db, "user-"+wsID, wsID, now)
+			dashboard, err := buildDashboardDataAt(db, "user-"+wsID, wsID, now)
+
+			if err != nil {
+
+				t.Fatal(err)
+
+			}
 			foundInvoice := false
 			for _, card := range dashboard.Cards {
 				if card.InvoiceID != invoiceID {

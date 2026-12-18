@@ -2,6 +2,7 @@ package database
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -10,12 +11,27 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 const (
 	preMigrationBackupManifestVersion = 1
 	preMigrationBackupManifestSuffix  = ".manifest.json"
+)
+
+// Manifesto v1: o hash, o tamanho e o schema vinculam o conteúdo do backup.
+// O campo File continua validado como nome simples seguro, mas não é usado
+// como identidade do arquivo para permitir renomeação legítima após o backup.
+var (
+	ErrBackupManifestMissing            = errors.New("backup manifest missing")
+	ErrBackupManifestInvalid            = errors.New("backup manifest invalid")
+	ErrBackupManifestUnsupportedVersion = errors.New("backup manifest version unsupported")
+	ErrBackupManifestInvalidFilename    = errors.New("backup manifest file name invalid")
+	ErrBackupManifestChecksumMismatch   = errors.New("backup manifest checksum mismatch")
+	ErrBackupManifestSizeMismatch       = errors.New("backup manifest size mismatch")
+	ErrBackupManifestSchemaMismatch     = errors.New("backup manifest schema mismatch")
+	ErrBackupManifestIntegrity          = errors.New("backup manifest content integrity failed")
 )
 
 type preMigrationBackupManifest struct {
@@ -89,54 +105,76 @@ func publishPreMigrationBackupManifest(path string) error {
 
 // ValidatePreMigrationBackup verifies the SHA-256/size manifest and SQLite
 // integrity of a pre-migration backup. It is read-only and never opens the
-// source database.
+// source database. O nome físico do arquivo pode ter mudado; a identidade é
+// comprovada pelo SHA-256, tamanho e schema declarados no manifesto.
 func ValidatePreMigrationBackup(path string) error {
 	manifestPath := preMigrationBackupManifestPath(path)
 	info, err := os.Stat(manifestPath)
 	if err != nil {
-		return fmt.Errorf("read pre-migration backup manifest: %w", err)
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: manifest not found", ErrBackupManifestMissing)
+		}
+		return fmt.Errorf("%w: inspect manifest: %v", ErrBackupManifestInvalid, err)
 	}
 	if info.Size() <= 0 || info.Size() > 64*1024 {
-		return errors.New("invalid pre-migration backup manifest size")
+		return fmt.Errorf("%w: invalid size", ErrBackupManifestInvalid)
 	}
 	manifestData, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return fmt.Errorf("read pre-migration backup manifest: %w", err)
+		return fmt.Errorf("%w: read manifest: %v", ErrBackupManifestInvalid, err)
 	}
 	var manifest preMigrationBackupManifest
 	if err := json.Unmarshal(manifestData, &manifest); err != nil {
-		return fmt.Errorf("parse pre-migration backup manifest: %w", err)
+		return fmt.Errorf("%w: parse manifest: %v", ErrBackupManifestInvalid, err)
 	}
 	if manifest.Version != preMigrationBackupManifestVersion {
-		return fmt.Errorf("unsupported pre-migration backup manifest version %d", manifest.Version)
+		return fmt.Errorf("%w: got version %d", ErrBackupManifestUnsupportedVersion, manifest.Version)
 	}
-	if manifest.File != filepath.Base(path) {
-		return errors.New("pre-migration backup manifest file identity mismatch")
+	if !validPreMigrationBackupManifestFilename(manifest.File) {
+		return fmt.Errorf("%w: unsafe file name", ErrBackupManifestInvalidFilename)
 	}
 	hash, size, err := preMigrationBackupDigest(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: read backup content: %v", ErrBackupManifestInvalid, err)
 	}
-	if size != manifest.Size || hash != manifest.SHA256 {
-		return errors.New("pre-migration backup checksum or size mismatch")
+	if size != manifest.Size {
+		return fmt.Errorf("%w: size %d != manifest %d", ErrBackupManifestSizeMismatch, size, manifest.Size)
+	}
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(strings.ToLower(manifest.SHA256))) != 1 {
+		return fmt.Errorf("%w: sha256 mismatch", ErrBackupManifestChecksumMismatch)
 	}
 	db, err := sql.Open("sqlite", sqliteBackupURI(path, "mode=ro&immutable=1"))
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrBackupManifestIntegrity, err)
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	if err := sqlite79Integrity(db); err != nil {
-		return fmt.Errorf("pre-migration backup integrity: %w", err)
+		return fmt.Errorf("%w: %v", ErrBackupManifestIntegrity, err)
 	}
 	version, err := preMigrationBackupSchemaVersion(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrBackupManifestIntegrity, err)
 	}
 	if version != manifest.SchemaVersion {
-		return fmt.Errorf("pre-migration backup schema version %d != manifest %d", version, manifest.SchemaVersion)
+		return fmt.Errorf("%w: schema %d != manifest %d", ErrBackupManifestSchemaMismatch, version, manifest.SchemaVersion)
 	}
 	return nil
+}
+
+func validPreMigrationBackupManifestFilename(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	if filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func preMigrationBackupDigest(path string) (string, int64, error) {

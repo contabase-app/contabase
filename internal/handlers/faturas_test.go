@@ -301,7 +301,10 @@ func TestFaturasIndexKeepsRequestedCardWithoutInvoice(t *testing.T) {
 	}
 	// The Dashboard resolves an open invoice even for a newly created card.
 	// Both generated links must survive a round trip through the hub.
-	dashboard := BuildDashboardData(db, "user-ws-hub-selection", "ws-hub-selection")
+	dashboard, err := BuildDashboardData(db, "user-ws-hub-selection", "ws-hub-selection")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(dashboard.Cards) != 2 {
 		t.Fatalf("dashboard cards = %d, want 2", len(dashboard.Cards))
 	}
@@ -379,7 +382,13 @@ func TestDashboardCardLinksToResolvedInvoiceHub(t *testing.T) {
 	seedInvoiceForCard(t, db, "ws-dashboard-hub", "card-dashboard-hub", "invoice-dashboard-hub", "2026-08", "CLOSED", 2026, 8, 20)
 	seedExpenseOnInvoice(t, db, "ws-dashboard-hub", "card-dashboard-hub", "invoice-dashboard-hub", 5000, 1, 1, "tx-dashboard-hub")
 
-	dashboard := BuildDashboardData(db, "user-ws-dashboard-hub", "ws-dashboard-hub")
+	dashboard, err := BuildDashboardData(db, "user-ws-dashboard-hub", "ws-dashboard-hub")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	if len(dashboard.Cards) != 1 {
 		t.Fatalf("dashboard cards = %d, want 1", len(dashboard.Cards))
 	}

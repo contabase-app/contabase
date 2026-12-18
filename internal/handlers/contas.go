@@ -19,6 +19,7 @@ type ContasHandler struct {
 	Templates   TemplateEngine
 	WorkspaceID string
 	UserID      string
+	Role        string
 }
 
 type ContasData struct {
@@ -56,6 +57,7 @@ type ContasData struct {
 	IsBusiness                bool
 	ActiveWorkspaceName       string
 	PaymentAccounts           []PaymentAccountOption
+	HideDeleteHint            bool
 }
 
 type PendingItemRow struct {
@@ -90,6 +92,49 @@ type PendingItemRow struct {
 	IsInvoice                   bool
 	PaymentAccountID            string
 	PaymentAccountChangeAllowed bool
+	AccountType                 string
+	IsProtected                 bool
+	DisablePayment              bool
+	HideEdit                    bool
+	HideDelete                  bool
+}
+
+func (h *ContasHandler) applyOperationalPresentation(data *ContasData) {
+	if h == nil || data == nil {
+		return
+	}
+	canUpdate := rolePermissionForPresentationOnly(h.Role, "transactions:update")
+	canDelete := rolePermissionForPresentationOnly(h.Role, "transactions:delete")
+	canSettle := rolePermissionForPresentationOnly(h.Role, models.PermissionTransactionsSettle)
+	canManageStatus := rolePermissionForPresentationOnly(h.Role, "invoices:status_update")
+	data.HideDeleteHint = !canDelete
+	applyRows := func(rows []PendingItemRow) {
+		for i := range rows {
+			row := &rows[i]
+			row.HideEdit = !canUpdate
+			row.HideDelete = !canDelete
+			if row.IsInvoice {
+				row.DisablePayment = true
+				continue
+			}
+			if canManageStatus {
+				row.DisablePayment = false
+				continue
+			}
+			eligible := canSettle &&
+				operationalSettlementAccountType(row.AccountType) &&
+				!row.IsProtected
+			row.DisablePayment = !eligible
+		}
+	}
+	applyRows(data.Payables)
+	applyRows(data.Receivables)
+	for i := range data.Transfers {
+		row := &data.Transfers[i]
+		row.HideEdit = !canUpdate
+		row.HideDelete = !canDelete
+		row.DisablePayment = !canManageStatus
+	}
 }
 
 func (h *ContasHandler) HandleContasConceito(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +279,8 @@ func (h *ContasHandler) HandleContasConceito(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	perfStep(reqID, "Contas", "buildData", time.Since(t0))
-	data.PaymentAccounts, _ = queryPaymentAccountOptions(h.DB, h.WorkspaceID)
+	h.applyOperationalPresentation(&data)
+	data.PaymentAccounts, _ = queryPaymentAccountOptionsForRole(h.DB, h.WorkspaceID, h.Role)
 
 	tR := time.Now()
 	var buf bytes.Buffer
@@ -287,7 +333,7 @@ func queryPendingItemsFiltered(db *sql.DB, workspaceID, itemType string, onlyOve
 		)`
 
 	sqlQuery := `
-		SELECT id, description, amount, due_ref, account_name, contact_name, scheduled_payment_at, is_invoice, account_id, account_type, provider_slug, account_color, has_recurring_rule FROM (
+		SELECT id, description, amount, due_ref, account_name, contact_name, scheduled_payment_at, is_invoice, account_id, account_type, provider_slug, account_color, has_recurring_rule, is_protected FROM (
 			SELECT
 				t.id AS id,
 				COALESCE(t.description, '') AS description,
@@ -301,7 +347,24 @@ func queryPendingItemsFiltered(db *sql.DB, workspaceID, itemType string, onlyOve
 				a.type AS account_type,
 				COALESCE(a.provider_slug, '') AS provider_slug,
 				COALESCE(NULLIF(a.color, ''), '') AS account_color,
-				CASE WHEN t.recurring_rule_id IS NOT NULL THEN 1 ELSE 0 END AS has_recurring_rule
+				CASE WHEN t.recurring_rule_id IS NOT NULL THEN 1 ELSE 0 END AS has_recurring_rule,
+				CASE WHEN COALESCE(t.effect_mode, 'STANDARD') != 'STANDARD'
+					OR a.archived_at IS NOT NULL
+					OR substr(t.id, 1, 20) = 'investment-purchase:'
+					OR (COALESCE(TRIM(t.destination_account_id), '') != '' AND t.destination_account_id != t.account_id)
+					OR COALESCE(TRIM(t.invoice_id), '') != ''
+					OR COALESCE(TRIM(t.invoice_override_id), '') != ''
+					OR EXISTS (
+						SELECT 1 FROM invoice_payments ip
+						WHERE ip.workspace_id = t.workspace_id
+						  AND (ip.transaction_id = t.id OR ip.reversal_transaction_id = t.id)
+					)
+					OR EXISTS (
+						SELECT 1 FROM investment_cancellations ic
+						WHERE ic.workspace_id = t.workspace_id
+						  AND (ic.original_transaction_id = t.id OR ic.compensation_transaction_id = t.id)
+					)
+				THEN 1 ELSE 0 END AS is_protected
 			FROM transactions t
 			JOIN accounts a ON a.id = t.account_id AND a.workspace_id = t.workspace_id
 			LEFT JOIN contacts c ON c.id = t.contact_id AND c.workspace_id = t.workspace_id
@@ -338,7 +401,7 @@ func queryPendingItemsFiltered(db *sql.DB, workspaceID, itemType string, onlyOve
 			UNION ALL
 			SELECT
 				id, description, amount, due_ref, account_name, contact_name,
-				scheduled_payment_at, is_invoice, account_id, account_type, provider_slug, account_color, has_recurring_rule
+				scheduled_payment_at, is_invoice, account_id, account_type, provider_slug, account_color, has_recurring_rule, is_protected
 			FROM (
 				SELECT
 					i.id AS id,
@@ -353,7 +416,8 @@ func queryPendingItemsFiltered(db *sql.DB, workspaceID, itemType string, onlyOve
 					a.type AS account_type,
 					COALESCE(a.provider_slug, '') AS provider_slug,
 					COALESCE(NULLIF(a.color, ''), '') AS account_color,
-					0 AS has_recurring_rule
+					0 AS has_recurring_rule,
+					1 AS is_protected
 				FROM invoices i
 				JOIN accounts a ON a.id = i.account_id
 				WHERE a.workspace_id = ?
@@ -405,10 +469,12 @@ func queryPendingItemsFiltered(db *sql.DB, workspaceID, itemType string, onlyOve
 		var isInvoice int
 		var scheduledPaymentAt sql.NullInt64
 		var accountType string
-		var hasRecurringRule int
-		if err := rows.Scan(&row.ID, &row.Description, &row.Amount, &row.DueDateUnix, &row.AccountName, &row.ContactName, &scheduledPaymentAt, &isInvoice, &row.PaymentAccountID, &accountType, &row.AccountProviderSlug, &row.AccountColor, &hasRecurringRule); err != nil {
+		var hasRecurringRule, isProtected int
+		if err := rows.Scan(&row.ID, &row.Description, &row.Amount, &row.DueDateUnix, &row.AccountName, &row.ContactName, &scheduledPaymentAt, &isInvoice, &row.PaymentAccountID, &accountType, &row.AccountProviderSlug, &row.AccountColor, &hasRecurringRule, &isProtected); err != nil {
 			return nil, err
 		}
+		row.AccountType = accountType
+		row.IsProtected = isProtected == 1
 		row.IsInvoice = isInvoice == 1
 		row.ProviderMark = accountProviderMark(row.AccountProviderSlug, row.AccountName)
 		row.ProviderLogoPath = accountProviderLogoPathForAccount(row.AccountProviderSlug, row.AccountName)

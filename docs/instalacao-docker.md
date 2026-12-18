@@ -173,7 +173,7 @@ Opcional: `sudo contabase-update --yes vX.Y.Z` ou `sudo contabase-update --dry-r
 
 Na Beta 8, o dispatcher autentica canal, Release, identidade da tag/commit e manifesto, verificando o bundle antes da delegação. O dispatcher Beta 7 executa o helper local e repassa a versão, sem essa autenticação completa. Trocar o checkout não troca o comando global instalado; veja a transição abaixo e os [contratos dos dispatchers](atualizacao.md#contratos-dos-dispatchers-beta-7-e-beta-8).
 
-A Beta 11 mantém o mesmo dispatcher autenticado e aplica a migration 84 na primeira inicialização em schema 83. Para atualizar de uma Beta anterior, informe `v1.0.0-beta.11` quando a versão estiver disponível no catálogo do canal; sem essa confirmação, o comando falha fechado. A transição por tag descrita abaixo é específica da Beta 7 e não é necessária para instalações que já usam o dispatcher autenticado.
+A Beta 12 mantém o mesmo dispatcher autenticado e o schema 84, sem migration nova. Para atualizar de uma Beta anterior, informe `v1.0.0-beta.12` quando a versão estiver disponível no catálogo do canal; sem essa confirmação, o comando falha fechado. Instalações em schema 83 aplicam a migration 84 existente na primeira inicialização. A transição por tag descrita abaixo é específica da Beta 7 e não é necessária para instalações que já usam o dispatcher autenticado.
 
 ### Fallback legado sem comando global
 

@@ -60,36 +60,42 @@ const (
 	PermissionWorkspaceEdit  = "workspace.edit"
 	PermissionReportsView    = "reports.view"
 
-	PermissionInvestmentsRead  = "investments:read"
-	PermissionInvestmentsWrite = "investments:write"
+	PermissionInvestmentsRead    = "investments:read"
+	PermissionInvestmentsWrite   = "investments:write"
+	PermissionTransactionsSettle = "transactions:settle"
 )
 
 var defaultManagerPermissions = map[string]struct{}{
-	"dashboard:read":         {},
-	"transactions:read":      {},
-	"transactions:create":    {},
-	"transactions:update":    {},
-	"transactions:delete":    {},
-	"invoices:status_update": {},
-	"goals:write":            {},
-	"config:read":            {},
-	"config:write":           {},
-	"members:read":           {},
-	"members:write":          {},
-	"profile:read":           {},
-	"profile:write":          {},
-	"attachment:read":        {},
-	PermissionContactsDelete: {},
-	PermissionReportsView:    {},
+	"dashboard:read":             {},
+	"transactions:read":          {},
+	"transactions:create":        {},
+	"transactions:update":        {},
+	"transactions:delete":        {},
+	PermissionTransactionsSettle: {},
+	"invoices:status_update":     {},
+	"goals:write":                {},
+	"config:read":                {},
+	"config:write":               {},
+	"members:read":               {},
+	"members:write":              {},
+	"profile:read":               {},
+	"profile:write":              {},
+	"attachment:read":            {},
+	PermissionContactsDelete:     {},
+	PermissionReportsView:        {},
+	PermissionInvestmentsRead:    {},
+	PermissionInvestmentsWrite:   {},
 }
 
 var defaultUserPermissions = map[string]struct{}{
-	"dashboard:read":      {},
-	"transactions:read":   {},
-	"transactions:create": {},
-	"profile:read":        {},
-	"profile:write":       {},
-	"attachment:read":     {},
+	"dashboard:read":             {},
+	"transactions:read":          {},
+	"transactions:create":        {},
+	PermissionTransactionsSettle: {},
+	"profile:read":               {},
+	"profile:write":              {},
+	"attachment:read":            {},
+	PermissionInvestmentsRead:    {},
 }
 
 var allowedCustomPermissions = map[string]struct{}{}

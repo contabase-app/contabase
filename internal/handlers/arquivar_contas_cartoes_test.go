@@ -301,7 +301,13 @@ func TestArchivedCardDoesNotAppearInDashboardCards(t *testing.T) {
 	repo.ArchiveAccountTx(tx, "ws-1", "card-1")
 	tx.Commit()
 
-	dashboard := BuildDashboardData(db, "user-1", "ws-1")
+	dashboard, err := BuildDashboardData(db, "user-1", "ws-1")
+
+	if err != nil {
+
+		t.Fatal(err)
+
+	}
 	for _, card := range dashboard.Cards {
 		if card.ID == "card-1" {
 			t.Fatal("archived card should not appear in dashboard cards")

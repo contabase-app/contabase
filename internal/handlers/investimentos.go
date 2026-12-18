@@ -561,7 +561,7 @@ type investmentSourcePanelView struct {
 	AccountID, AccountName, InvestmentID, Preference, SourceLabel, Coverage               string
 	CoverageReason, CoverageDate, CoverageEffectiveDate, CoverageToken, CoverageStatement string
 	CoverageRequestID, CSRFToken                                                          string
-	CanConfirm, CanRevoke                                                                 bool
+	CanWrite, CanConfirm, CanRevoke                                                       bool
 }
 
 type investmentPurchaseRow struct {
@@ -929,8 +929,9 @@ func (h *InvestimentosHandler) renderInvestmentDetail(w http.ResponseWriter, r *
 			Coverage: valuation.Coverage, CoverageReason: investmentCoverageReason(valuation.CoverageReason),
 			CoverageToken: candidate.Token, CoverageEffectiveDate: valuation.CoverageEffectiveDate,
 			CoverageRequestID: uuid.NewString(), CSRFToken: h.CSRFToken,
-			CanConfirm: candidate.Status == services.InvestmentCoverageIntegral && valuation.Coverage != services.InvestmentCoverageIntegral && len(valuation.CoverageIssues) == 0,
-			CanRevoke:  valuation.Coverage == services.InvestmentCoverageIntegral,
+			CanWrite:   data.CanWrite,
+			CanConfirm: data.CanWrite && candidate.Status == services.InvestmentCoverageIntegral && valuation.Coverage != services.InvestmentCoverageIntegral && len(valuation.CoverageIssues) == 0,
+			CanRevoke:  data.CanWrite && valuation.Coverage == services.InvestmentCoverageIntegral,
 		}
 		if !data.SourcePanel.CanConfirm && candidate.Reason != "" {
 			data.SourcePanel.CoverageReason = investmentCoverageReason(candidate.Reason)
@@ -1074,7 +1075,7 @@ func (h *InvestimentosHandler) renderInvestmentDetail(w http.ResponseWriter, r *
 		return
 	}
 	data.Funded = len(detail.PurchaseTransfers) > 0
-	data.CanRedeem = !data.Cancelled && canOfferInvestmentWithdrawal(detail)
+	data.CanRedeem = data.CanWrite && !data.Cancelled && canOfferInvestmentWithdrawal(detail)
 
 	reversals, err := services.GetInvestmentPurchaseReversals(r.Context(), h.DB, h.WorkspaceID, id)
 	if err != nil {

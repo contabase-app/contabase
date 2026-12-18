@@ -24,6 +24,7 @@ type NotificacoesHandler struct {
 	CanReadTransactions    bool
 	CanViewDashboard       bool
 	CanUpdatePaymentStatus bool
+	CanSettleTransactions  bool
 }
 
 const (
@@ -53,6 +54,7 @@ type NotificacoesData struct {
 	CanReadTransactions    bool
 	CanViewDashboard       bool
 	CanUpdatePaymentStatus bool
+	CanSettleTransactions  bool
 }
 
 type NotificationItem struct {
@@ -94,6 +96,7 @@ func (h *NotificacoesHandler) HandleExibirNotificacoes(w http.ResponseWriter, r 
 		CanReadTransactions:    h.CanReadTransactions,
 		CanViewDashboard:       h.CanViewDashboard,
 		CanUpdatePaymentStatus: h.CanUpdatePaymentStatus,
+		CanSettleTransactions:  h.CanSettleTransactions,
 	}
 	data.UserName, data.UserInitials = queryDashboardUser(h.DB, h.UserID)
 	data.Items = append(data.Items, h.pendingOverdueExpenses()...)
@@ -205,7 +208,20 @@ func (h *NotificacoesHandler) pendingOverdueExpenses() []NotificationItem {
 	today := time.Date(nowTZ.Year(), nowTZ.Month(), nowTZ.Day(), 0, 0, 0, 0, time.UTC).Unix()
 	rows, err := h.notificationReader().Query(`
 		SELECT t.id, t.description, t.amount, t.date, t.updated_at,
-			t.account_id, COALESCE(a.name, ''), COALESCE(a.type, '')
+			t.account_id, COALESCE(a.name, ''), COALESCE(a.type, ''),
+			COALESCE(t.destination_account_id, ''), COALESCE(t.invoice_id, ''),
+			COALESCE(t.invoice_override_id, ''), COALESCE(t.effect_mode, 'STANDARD'),
+			CASE WHEN EXISTS (
+				SELECT 1 FROM invoice_payments ip
+				WHERE ip.workspace_id = t.workspace_id
+				  AND (ip.transaction_id = t.id OR ip.reversal_transaction_id = t.id)
+			) THEN 1 ELSE 0 END,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM investment_cancellations ic
+				WHERE ic.workspace_id = t.workspace_id
+				  AND (ic.original_transaction_id = t.id OR ic.compensation_transaction_id = t.id)
+			) THEN 1 ELSE 0 END,
+			CASE WHEN a.archived_at IS NOT NULL THEN 1 ELSE 0 END
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id AND a.workspace_id = t.workspace_id
 		WHERE t.workspace_id = ?
@@ -225,28 +241,50 @@ func (h *NotificacoesHandler) pendingOverdueExpenses() []NotificationItem {
 	var items []NotificationItem
 	for rows.Next() {
 		var description, accountID, accountName, accountType string
-		var id string
+		var id, destinationAccountID, invoiceID, invoiceOverrideID, effectMode string
 		var amount, dateUnix, updatedAt int64
+		var invoicePaymentProtected, cancellationProtected, accountArchived int
 		if err := rows.Scan(&id, &description, &amount, &dateUnix, &updatedAt,
-			&accountID, &accountName, &accountType); err != nil {
+			&accountID, &accountName, &accountType,
+			&destinationAccountID, &invoiceID, &invoiceOverrideID, &effectMode,
+			&invoicePaymentProtected, &cancellationProtected, &accountArchived); err != nil {
 			continue
+		}
+		eligibility := operationalTransactionEligibility{
+			ID:                      id,
+			Type:                    models.TransactionTypeExpense,
+			Status:                  models.PaymentStatusPending,
+			AccountID:               accountID,
+			AccountType:             accountType,
+			AccountArchived:         accountArchived == 1,
+			DestinationAccountID:    destinationAccountID,
+			InvoiceID:               invoiceID,
+			InvoiceOverrideID:       invoiceOverrideID,
+			EffectMode:              effectMode,
+			InvoicePaymentProtected: invoicePaymentProtected == 1,
+			CancellationProtected:   cancellationProtected == 1,
+		}
+		canPay := false
+		if h.CanUpdatePaymentStatus {
+			// ADMIN/MANAGER retain the pre-existing shortcut contract.
+			canPay = accountType != models.AccountTypeCreditCard
+		} else if h.CanSettleTransactions {
+			canPay = eligibility.EligibleForUser()
 		}
 		amountDisplay := MoneyMinor(amount)
 		items = append(items, NotificationItem{
-			Key:         "transaction:" + id,
-			Title:       "Despesa vencida",
-			Description: fmt.Sprintf("%s · vencida em %s", description, formatDateLabel(dateUnix)),
-			Money:       amountDisplay,
-			HasMoney:    true,
-			Icon:        "clock-alert",
-			Color:       "rose",
-			CreatedAt:   updatedAt,
-			TargetType:  notificationTargetTransaction,
-			TargetID:    id,
-			CanOpen:     h.CanReadTransactions,
-			// Scheduling rejects credit-card purchases. Keep the contextual
-			// action only for transactions the existing flow can handle.
-			CanPay:             h.CanUpdatePaymentStatus && accountType != models.AccountTypeCreditCard,
+			Key:                "transaction:" + id,
+			Title:              "Despesa vencida",
+			Description:        fmt.Sprintf("%s · vencida em %s", description, formatDateLabel(dateUnix)),
+			Money:              amountDisplay,
+			HasMoney:           true,
+			Icon:               "clock-alert",
+			Color:              "rose",
+			CreatedAt:          updatedAt,
+			TargetType:         notificationTargetTransaction,
+			TargetID:           id,
+			CanOpen:            h.CanReadTransactions,
+			CanPay:             canPay,
 			PaymentType:        models.TransactionTypeExpense,
 			PaymentAccountID:   accountID,
 			PaymentAccountName: accountName,

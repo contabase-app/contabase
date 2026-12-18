@@ -17,9 +17,21 @@ func TestHasPermissionUsesFixedRoleMatrix(t *testing.T) {
 		{"user can read dashboard by role", RoleUser, "dashboard:read", true},
 		{"user cannot update invoice status by role", RoleUser, "invoices:status_update", false},
 		{"manager can update invoice status by role", RoleManager, "invoices:status_update", true},
+		{"admin can settle transactions", RoleAdmin, PermissionTransactionsSettle, true},
+		{"manager can settle transactions", RoleManager, PermissionTransactionsSettle, true},
+		{"user can settle transactions", RoleUser, PermissionTransactionsSettle, true},
+		{"user cannot update transactions", RoleUser, "transactions:update", false},
+		{"manager can update transactions", RoleManager, "transactions:update", true},
+		{"user cannot delete transactions", RoleUser, "transactions:delete", false},
 		{"user cannot read reports by role", RoleUser, PermissionReportsView, false},
 		{"user cannot delete contacts by role", RoleUser, PermissionContactsDelete, false},
 		{"user cannot write config by role", RoleUser, "config:write", false},
+		{"admin can read investments", RoleAdmin, PermissionInvestmentsRead, true},
+		{"admin can write investments", RoleAdmin, PermissionInvestmentsWrite, true},
+		{"manager can read investments", RoleManager, PermissionInvestmentsRead, true},
+		{"manager can write investments", RoleManager, PermissionInvestmentsWrite, true},
+		{"user can read investments", RoleUser, PermissionInvestmentsRead, true},
+		{"user cannot write investments", RoleUser, PermissionInvestmentsWrite, false},
 	}
 
 	for _, tc := range cases {
@@ -70,9 +82,14 @@ func TestInvestmentPermissionsPreserveRoleMatrix(t *testing.T) {
 	for _, role := range []string{RoleAdmin, RoleManager, RoleUser, "UNKNOWN", "OWNER", ""} {
 		t.Run(role, func(t *testing.T) {
 			member := &WorkspaceMember{Role: role}
-			for _, token := range []string{PermissionInvestmentsRead, PermissionInvestmentsWrite, "investments:unknown"} {
-				// ADMIN intentionally accepts every nonempty token, including unknown ones.
-				if got, want := HasPermission(member, token), role == RoleAdmin; got != want {
+			readWant := role == RoleAdmin || role == RoleManager || role == RoleUser
+			writeWant := role == RoleAdmin || role == RoleManager
+			for token, want := range map[string]bool{
+				PermissionInvestmentsRead:  readWant,
+				PermissionInvestmentsWrite: writeWant,
+				"investments:unknown":      role == RoleAdmin,
+			} {
+				if got := HasPermission(member, token); got != want {
 					t.Errorf("HasPermission(%q, %q) = %v, want %v", role, token, got, want)
 				}
 			}
@@ -105,16 +122,27 @@ func TestInvestmentCustomPermissionsRemainInert(t *testing.T) {
 					if hydrated {
 						member.CustomPermissions = ParsePermissionList(raw)
 					}
-					for _, token := range []string{PermissionInvestmentsRead, PermissionInvestmentsWrite} {
-						if HasPermission(member, token) {
-							t.Errorf("custom list granted %q (hydrated=%v)", token, hydrated)
-						}
+					readWant := role == RoleManager || role == RoleUser
+					if got := HasPermission(member, PermissionInvestmentsRead); got != readWant {
+						t.Errorf("custom list changed read to %v (hydrated=%v)", got, hydrated)
+					}
+					// USER must never gain investment write through custom_permissions.
+					writeWant := role == RoleManager
+					if got := HasPermission(member, PermissionInvestmentsWrite); got != writeWant {
+						t.Errorf("custom list changed write to %v (hydrated=%v)", got, hydrated)
 					}
 					if !HasPermission(member, "transactions:read") {
 						t.Error("legacy read permission lost")
 					}
 				}
 			})
+		}
+	}
+	// An unknown role with legacy custom investment tokens must remain denied.
+	unknown := &WorkspaceMember{Role: "UNKNOWN", CustomPermissionsRaw: `["investments:read","investments:write"]`}
+	for _, token := range []string{PermissionInvestmentsRead, PermissionInvestmentsWrite} {
+		if HasPermission(unknown, token) {
+			t.Errorf("unknown role gained %q from custom_permissions", token)
 		}
 	}
 }
@@ -126,8 +154,63 @@ func TestInvestmentPermissionsDoNotIntroduceWriteReadInheritance(t *testing.T) {
 	if !HasPermission(member, "goals:write") || HasPermission(member, "goals:read") {
 		t.Fatal("write must not implicitly grant the corresponding read token")
 	}
-	member.SetCustomPermissions([]string{PermissionInvestmentsWrite})
-	if HasPermission(member, PermissionInvestmentsWrite) || HasPermission(member, PermissionInvestmentsRead) {
-		t.Fatal("custom investment write must grant neither write nor read")
+	// Role defaults grant USER investment read only; custom investment write
+	// must remain inert instead of turning into write or an extra grant.
+	user := &WorkspaceMember{Role: RoleUser}
+	user.SetCustomPermissions([]string{PermissionInvestmentsWrite})
+	if HasPermission(user, PermissionInvestmentsWrite) {
+		t.Fatal("custom investment write must not grant write")
+	}
+	if !HasPermission(user, PermissionInvestmentsRead) {
+		t.Fatal("role default investment read was lost")
+	}
+	// A write token for a role without any investment grant must not imply read.
+	unknown := &WorkspaceMember{Role: "UNKNOWN"}
+	unknown.SetCustomPermissions([]string{PermissionInvestmentsWrite})
+	if HasPermission(unknown, PermissionInvestmentsWrite) || HasPermission(unknown, PermissionInvestmentsRead) {
+		t.Fatal("write must not imply read for an unauthorized role")
+	}
+}
+
+func TestTransactionsSettlePermissionMatrixAndCustomInert(t *testing.T) {
+	if PermissionTransactionsSettle != "transactions:settle" {
+		t.Fatalf("unexpected settle token %q", PermissionTransactionsSettle)
+	}
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{
+		{RoleAdmin, true},
+		{RoleManager, true},
+		{RoleUser, true},
+		{"UNKNOWN", false},
+		{"OWNER", false},
+		{"", false},
+	} {
+		member := &WorkspaceMember{Role: tc.role}
+		if got := HasPermission(member, PermissionTransactionsSettle); got != tc.want {
+			t.Fatalf("role %q settle = %v, want %v", tc.role, got, tc.want)
+		}
+	}
+	if HasPermission(nil, PermissionTransactionsSettle) {
+		t.Fatal("nil member must not settle")
+	}
+	for _, token := range []string{PermissionTransactionsSettle, " TRANSACTIONS:SETTLE "} {
+		if IsAllowedCustomPermission(token) {
+			t.Fatalf("custom permission token %q must stay inert", token)
+		}
+	}
+	user := &WorkspaceMember{Role: RoleUser, CustomPermissions: []string{PermissionTransactionsSettle, "transactions:update", "transactions:delete", "invoices:status_update", PermissionInvestmentsWrite}}
+	if !HasPermission(user, PermissionTransactionsSettle) {
+		t.Fatal("USER role default must include transactions:settle")
+	}
+	for _, forbidden := range []string{"transactions:update", "transactions:delete", "invoices:status_update", PermissionInvestmentsWrite} {
+		if HasPermission(user, forbidden) {
+			t.Fatalf("USER unexpectedly gained %q", forbidden)
+		}
+	}
+	unknown := &WorkspaceMember{Role: "VIEWER", CustomPermissionsRaw: `["transactions:settle"]`}
+	if HasPermission(unknown, PermissionTransactionsSettle) {
+		t.Fatal("unknown role gained transactions:settle from custom_permissions")
 	}
 }

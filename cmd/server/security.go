@@ -47,6 +47,7 @@ const (
 	permTransactionsUpdate   permission = "transactions:update"
 	permTransactionsDelete   permission = "transactions:delete"
 	permInvoicesStatusUpdate permission = "invoices:status_update"
+	permTransactionsSettle   permission = "transactions:settle"
 	permGoalsWrite           permission = "goals:write"
 	permConfigRead           permission = "config:read"
 	permConfigWrite          permission = "config:write"
